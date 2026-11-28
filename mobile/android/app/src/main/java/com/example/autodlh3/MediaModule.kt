@@ -408,6 +408,18 @@ class MediaModule(private val context: ReactApplicationContext) : ReactContextBa
   }
 
   @ReactMethod
+  fun convertVideoReference(source: String, mime: String, promise: Promise) {
+    executors.executeMedia {
+      try {
+        promise.resolve(VideoReferenceConverter(context).convert(source, mime))
+      } catch (error: Exception) {
+        val message = if (error is IllegalArgumentException) error.message else null
+        promise.reject("VIDEO_REFERENCE_CONVERSION_FAILED", message ?: "无法转换参考素材，请检查文件是否完整")
+      }
+    }
+  }
+
+  @ReactMethod
   fun readCreativePngMetadata(source: String, promise: Promise) {
     executors.executeMedia {
       try {

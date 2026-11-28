@@ -7,7 +7,7 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { VideoDraftScreen } from './VideoDraftScreen';
 import { RESOLUTION_OPTIONS } from '../create/resolutions';
-import {Alert,TextInput} from 'react-native';
+import {Alert,NativeModules,TextInput} from 'react-native';
 const mockPick = jest.fn();
 const mockExecute = jest.fn(async(command:any)=>{
   const source=[mockDraft,...mockPrevious].find(row=>row.id===command.payload.id);
@@ -21,7 +21,7 @@ jest.mock('expo-document-picker',()=>({getDocumentAsync:(...args:any[])=>mockDoc
 jest.mock('./fileImport',()=>({importCreativeFile:(...args:any[])=>mockFileImport(...args)}));
 let mockDraft:any,mockPrevious:any[]=[],mockEntries:any[]=[];
 const mockPrepare=jest.fn(async()=>({})),mockConfirm=jest.fn(async()=>{mockDraft={...mockDraft,state:'SUBMITTED',job_id:'video-job',target_asset_id:'asset'};});
-jest.mock('./runtime', () => ({ creativeService: () => ({ draft: async (id:string) => [mockDraft,...mockPrevious].find(row=>row.id===id), drafts:async()=>[mockDraft,...mockPrevious], draftInputs: async () => [], execute: mockExecute }), importCreativeImage: (...args: any[]) => mockImport(...args), creativeFiles: () => ({ verify: jest.fn(),read:async(id:string)=>({mime:id.startsWith('audio')?'audio/mpeg':'image/png'}) }) }));
+jest.mock('./runtime', () => ({ creativeService: () => ({ draft: async (id:string) => [mockDraft,...mockPrevious].find(row=>row.id===id), drafts:async()=>[mockDraft,...mockPrevious], draftInputs: async () => [], execute: mockExecute }), importCreativeImage: (...args: any[]) => mockImport(...args), creativeFiles: () => ({ verify: jest.fn(),read:async(id:string)=>({mime:id.endsWith('.wav')?'audio/wav':id.endsWith('.flac')?'audio/flac':id.startsWith('audio')?'audio/mpeg':'image/png'}) }) }));
 jest.mock('./videoWorkbenchWorkflows',()=>({
   listVideoWorkflows:async()=>mockEntries,videoAccountReady:async()=>mockAccountReady,rememberVideoWorkflow:async()=>undefined,
   resolveVideoWorkbench:async(row:any)=>{
@@ -131,7 +131,7 @@ test('reference import locks duplicate taps and editing until picker cancellatio
   const button = () => tree.root.findAll(n => n.props.accessibilityLabel === '添加参考图' && typeof n.props.onPress === 'function')[0];
   try {
     await act(async () => { tree = create(<VideoDraftScreen id="d" />); });
-    const source=jest.spyOn(Alert,'alert').mockImplementation((_title,_message,buttons)=>{buttons?.find(b=>b.text==='从设备导入')?.onPress?.();});
+    const source=jest.spyOn(Alert,'alert').mockImplementation((_title,_message,buttons)=>{buttons?.find(b=>b.text==='从相册选择')?.onPress?.();});
     act(() => { const onPress = button().props.onPress; onPress(); onPress(); });source.mockRestore();
     expect(mockPick).toHaveBeenCalledTimes(1);
     expect(tree.root.findByProps({ accessibilityLabel: '视频镜头提示词' }).props.editable).toBe(false);
@@ -236,27 +236,41 @@ test('an explicitly reviewed unknown request no longer blocks the next manual ge
   }finally{act(()=>tree?.unmount());}
 });
 
-test('adding references opens the corresponding multi-picker and associates the whole batch once',async()=>{
-  const source=jest.spyOn(Alert,'alert').mockImplementation((_title,_message,buttons)=>{buttons?.find(b=>b.text==='从设备导入')?.onPress?.();});
- const images=[{uri:'file:///a.png',name:'a.png',mimeType:'image/png',size:10},{uri:'file:///b.png',name:'b.png',mimeType:'image/png',size:10}];
- mockPick.mockResolvedValue(images);mockImport.mockImplementation(async(file:any)=>({status:'completed',value:{versionId:file.name}}));
- mockDocuments.mockResolvedValue({canceled:false,assets:[{uri:'file:///a.mp3',name:'a.mp3',mimeType:'audio/mpeg'},{uri:'file:///b.mp3',name:'b.mp3',mimeType:'audio/mpeg'}]});
+test('file selection imports native and converted video references in a batch',async()=>{
+ const source=jest.spyOn(Alert,'alert').mockImplementation((_title,_message,buttons)=>{buttons?.find(b=>b.text==='从文件选择')?.onPress?.();});
+ const previousMedia=NativeModules.AutoDLMedia;
+ const convertVideoReference=jest.fn(async (_uri:string,mime:string)=>mime==='image/png'?'file:///converted-image':'file:///converted-audio');
+ NativeModules.AutoDLMedia={convertVideoReference};
+ const images=[{uri:'file:///a.png',name:'a.png',mimeType:'image/png',size:10},{uri:'file:///b.bmp',name:'b.bmp',mimeType:'application/octet-stream',size:10}];
+ mockImport.mockImplementation(async(file:any)=>({status:'completed',value:{versionId:file.name}}));
+ mockDocuments.mockResolvedValueOnce({canceled:false,assets:images}).mockResolvedValueOnce({canceled:false,assets:[
+   {uri:'file:///a.wav',name:'a.wav',mimeType:'audio/x-wav'},
+   {uri:'file:///b.ogg',name:'b.ogg',mimeType:'application/ogg'},
+   {uri:'file:///c.txt',name:'c.txt',mimeType:'text/plain'},
+ ]});
  mockFileImport.mockImplementation(async(file:any)=>({status:'completed',value:{versionId:'audio-'+file.name}}));
  let tree!:ReturnType<typeof create>;
  const button=(label:string)=>tree.root.findAll(n=>n.props.accessibilityLabel===label&&typeof n.props.onPress==='function')[0];
  try{
   await act(async()=>{tree=create(<VideoDraftScreen id="d"/>);});
   await act(async()=>button('添加参考图').props.onPress());
-  expect(mockPick).toHaveBeenCalledWith(expect.any(Number));expect(mockImport).toHaveBeenCalledTimes(2);
+  expect(mockDocuments).toHaveBeenCalledWith(expect.objectContaining({type:expect.arrayContaining(['image/*']),multiple:true}));expect(mockImport).toHaveBeenCalledTimes(2);
+  expect(convertVideoReference).toHaveBeenCalledWith('file:///b.bmp','image/png');
   expect(mockExecute.mock.calls.filter(([c])=>c.name==='draft.replaceVideoMedia').map(([c])=>c.payload.imageVersionIds)).toEqual([['a.png','b.png']]);
   await act(async()=>button('添加参考音频').props.onPress());
-  expect(mockDocuments).toHaveBeenCalledWith(expect.objectContaining({multiple:true}));expect(mockFileImport).toHaveBeenCalledTimes(2);
-  expect(mockExecute.mock.calls.filter(([c])=>c.name==='draft.replaceVideoMedia').at(-1)?.[0].payload.audioVersionIds).toEqual(['audio-a.mp3','audio-b.mp3']);
+  expect(mockDocuments).toHaveBeenCalledWith(expect.objectContaining({type:expect.arrayContaining(['audio/*','application/ogg']),multiple:true}));
+  expect(mockFileImport).toHaveBeenCalledTimes(2);
+  expect(mockFileImport).toHaveBeenCalledWith(expect.objectContaining({uri:'file:///a.wav',mimeType:'audio/wav'}),undefined);
+  expect(convertVideoReference).toHaveBeenCalledWith('file:///b.ogg','audio/flac');
+  expect(convertVideoReference).toHaveBeenCalledTimes(2);
+  expect(mockExecute.mock.calls.filter(([c])=>c.name==='draft.replaceVideoMedia').at(-1)?.[0].payload.audioVersionIds).toEqual(['audio-a.wav','audio-b.flac']);
+  expect(JSON.stringify(tree.toJSON())).toContain('c.txt：文件格式不受支持');
   expect(tree.root.findAll(n=>n.props.title==='参考素材')).toHaveLength(0);
- }finally{act(()=>tree?.unmount());}
+ }finally{act(()=>tree?.unmount());source.mockRestore();NativeModules.AutoDLMedia=previousMedia;}
 });
 
 test('H3 price explanation shares the generate row and cannot submit a task',async()=>{
+ const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>undefined);
  let tree!:ReturnType<typeof create>;
  try{
   await act(async()=>{tree=create(<VideoDraftScreen id="d"/>);});
@@ -264,7 +278,7 @@ test('H3 price explanation shares the generate row and cannot submit a task',asy
   expect(row.findAll(n=>n.props.accessibilityLabel==='生成视频'&&n.props.onPress).length).toBeGreaterThan(0);
   const hint=row.findAll(n=>n.props.accessibilityLabel==='视频预估费用说明'&&n.props.onPress)[0];
   act(()=>hint.props.onPress());
-  expect(Alert.alert).toHaveBeenCalledWith('视频预估费用',expect.any(String));
+  expect(alert).toHaveBeenCalledWith('视频预估费用',expect.any(String));
   expect(mockPrepare).not.toHaveBeenCalled();expect(mockConfirm).not.toHaveBeenCalled();
- }finally{act(()=>tree?.unmount());}
+ }finally{act(()=>tree?.unmount());alert.mockRestore();}
 });

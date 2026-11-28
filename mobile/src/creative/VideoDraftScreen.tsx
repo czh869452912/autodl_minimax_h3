@@ -15,8 +15,8 @@ import {useNavigation,usePreventRemove,useIsFocused} from 'expo-router/react-nav
 import {SafeAreaView} from 'react-native-safe-area-context';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as DocumentPicker from 'expo-document-picker';
-import {creativeService,creativeFiles,importCreativeImage} from './runtime';
-import {importCreativeFile} from './fileImport';
+import {creativeService,creativeFiles} from './runtime';
+import {importVideoReference,type VideoReferenceKind} from './videoReferenceImport';
 import type {CreativeDraft} from './drafts';
 import {createId} from '../ids';
 import {COLORS} from '../ui/theme';
@@ -176,22 +176,29 @@ function VideoCanvas({initialId,embedded}:{initialId:string;embedded:boolean}){
     if(lock.current||switchLock.current||conflict||!editable)throw new Error('请等待保存完成');lock.current=true;setBusy(true);setError('');
     try{await writeReferences(kind,ids);}catch(e){setError(creativeError(e,'素材保存失败'));throw e;}finally{lock.current=false;setBusy(false);}
   };
-  const importReference=async(kind:'image'|'audio')=>{
+  const importReference=async(kind:VideoReferenceKind,source:'gallery'|'files')=>{
     if(lock.current||switchLock.current||!editable||!draft||!definition)return;lock.current=true;setBusy(true);setError('');
     try{
       const rules=mediaConstraints(definition,kind==='image'?'images':'audios');
       const existing=references.filter(ref=>(ref.slot==='audio')===(kind==='audio')).map(ref=>ref.version_id),remaining=rules.maximum-existing.length;
       if(remaining<=0)throw new Error('已达到当前工作流的素材数量限制');
-      const files=kind==='image'?await pickImagesFromGallery(remaining):await (async()=>{const picked=await DocumentPicker.getDocumentAsync({type:rules.mimes,multiple:true,copyToCacheDirectory:true});return picked.canceled?[]:picked.assets;})();
+      const files=source==='gallery'?await pickImagesFromGallery(remaining):await (async()=>{
+        const type=kind==='image'?['image/*','application/octet-stream']:['audio/*','application/ogg','application/x-flac','application/octet-stream'];
+        const picked=await DocumentPicker.getDocumentAsync({type,multiple:true,copyToCacheDirectory:true});
+        return picked.canceled?[]:picked.assets;
+      })();
       if(files.length>remaining)throw new Error(`最多还可添加 ${remaining} 个素材，请重新选择`);
-      if(files.some(file=>!rules.mimes.includes(file.mimeType??'')))throw new Error('素材格式不受当前工作流支持');
       const added:string[]=[];
+      const errors:string[]=[];
       for(const file of files){
-        const result=kind==='image'?await importCreativeImage(file as Parameters<typeof importCreativeImage>[0],draft.project_id??undefined):await importCreativeFile(file,draft.project_id??undefined);
-        if(result.status!=='completed')throw new Error('素材导入未完成，已导入的文件可从素材库选择');
-        added.push(result.value.versionId);
+        try{
+          const result=await importVideoReference(kind,file,rules.mimes,draft.project_id??undefined);
+          if(result.status!=='completed')throw new Error('素材导入未完成');
+          added.push(result.value.versionId);
+        }catch(error){errors.push(`${file.name}：${creativeError(error,'素材导入失败')}`);}
       }
       if(added.length)await writeReferences(kind,[...new Set([...existing,...added])]);
+      if(errors.length)setError(errors.join('\n'));
     }catch(e){setError(creativeError(e,'素材导入失败'));}finally{lock.current=false;setBusy(false);}
   };
   const props=definition?inputProperties(definition):{},promptField=definition?inputField(definition,'prompt'):'prompt',prompt=String(input?.values[promptField]??input?.prompt??'');
@@ -208,7 +215,13 @@ function VideoCanvas({initialId,embedded}:{initialId:string;embedded:boolean}){
     if(!definition)return null;
     const rows=references.filter(ref=>(ref.slot==='audio')===(kind==='audio')),rules=mediaConstraints(definition,kind==='image'?'images':'audios'),label=kind==='image'?'参考图':'参考音频';
     if(!rules.maximum&&!rows.length)return null;
-    return <VideoReferenceCards active={view==='create'&&!assist&&!sheet&&!picking} kind={kind} rows={rows} minimum={rules.minimum??0} maximum={rules.maximum??0} editable={editable&&!saving} onPreview={setPreview} onReplace={ids=>void replaceReferences(kind,ids).catch(()=>undefined)} onAdd={()=>Alert.alert(`添加${label}`,'选择来源',[{text:'从设备导入',onPress:()=>void importReference(kind)},{text:'从素材库选择',onPress:()=>setPicking(kind)},{text:'取消',style:'cancel'}])}/>;
+    return <VideoReferenceCards active={view==='create'&&!assist&&!sheet&&!picking} kind={kind} rows={rows} minimum={rules.minimum??0} maximum={rules.maximum??0} editable={editable&&!saving} onPreview={setPreview} onReplace={ids=>void replaceReferences(kind,ids).catch(()=>undefined)} onAdd={()=>Alert.alert(`添加${label}`,'选择来源',[
+      ...(kind==='image'?[{text:'从相册选择',onPress:()=>void importReference(kind,'gallery')}]:[]),
+      {text:'从文件选择',onPress:()=>void importReference(kind,'files')},
+      {text:'从素材库选择',onPress:()=>setPicking(kind)},
+      // Android alerts have three button slots. Outside dismissal provides cancel for images.
+      ...(kind==='audio'?[{text:'取消',style:'cancel' as const}]:[]),
+    ],{cancelable:true})}/>;
   };
   const hasResults=Boolean(resultDraft?.job_id),displayResult=view==='result'&&hasResults;
   return <SafeAreaView edges={embedded?[]:['top','bottom','left','right']} style={s.screen}><KeyboardSurface style={{flex:1}}>
