@@ -1,11 +1,14 @@
+import {PreciseReferences} from './PreciseReferences';
+import {applyMask,baseImage,imageIssue,imageMode} from './imageReferenceState';
+import {ImageReferencePanel} from './ImageReferencePanel';
 import {DenseToolControls, WorkspaceDensity} from '../ui/WorkspaceDensity';
 import {generationReadiness} from './generationReadiness';
 import {creativeAccounts} from './accountRuntime';
 import {createId} from '../ids';
 import {useKeyboardVisible} from '../ui/useKeyboardVisible';
-import {estimateAnlas,anlasEstimateLabel} from './anlasEstimate';
+import {estimateAnlas} from './anlasEstimate';
 import type {NovelAiUsage} from './novelAiUsage';
-import {TagCompletionProvider} from './TagCompletionProvider';
+import {TagSuggestionBar,TagCompletionProvider} from './TagCompletionProvider';
 import { KeyboardSurface, KeyboardAwareScrollView as ScrollView } from '../ui/KeyboardSurface';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, BackHandler, Image, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
@@ -33,7 +36,7 @@ import {ImageEditorDrawer} from './ImageEditorDrawer';
 import {NovelAiImageImport} from './NovelAiImageImport';
 import type {NativeImageAsset} from '../native/imagePicker';
 import { imageWorkbenchLayout } from './imageWorkbenchLayout';
-import { NovelAiMaskEditor } from './NovelAiMaskEditor';
+import { MaskCanvas } from './NovelAiMaskEditor';
 import { NovelAiEnhancePanel } from './NovelAiEnhancePanel';
 import type { CreativeDraft } from './drafts';
 import type { AssetVersion } from './types';
@@ -45,7 +48,7 @@ import { creativeUI as s } from './creativeUI';
 const normalInput=(input:NovelAiDraftInput):NovelAiDraftInput=>input.enhancement || input.enhance
   ? {...input,action:'generate',enhance:false,enhancement:null,sourceVersionId:null,maskVersionId:null,maskStrokes:[]}:input;
 
-export function ImageDraftScreen({id,embedded=false}:{id:string;embedded?:boolean}) { return <TagCompletionProvider><CompactWorkbench><ImageCanvas initialId={id} embedded={embedded} /></CompactWorkbench></TagCompletionProvider>; }
+export function ImageDraftScreen({id,embedded=false}:{id:string;embedded?:boolean}) { return <TagCompletionProvider docked><CompactWorkbench><ImageCanvas initialId={id} embedded={embedded} /></CompactWorkbench></TagCompletionProvider>; }
 
 function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
   const [connected,setConnected]=useState<boolean>();
@@ -63,13 +66,23 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
   const router=useRouter(),navigation=useNavigation();
   const [id,setId]=useState(initialId),[draft,setDraft]=useState<CreativeDraft>(),[input,setInput]=useState<NovelAiDraftInput>(),[baseline,setBaseline]=useState('');
   const [busy,setBusy]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(''),[jobStatus,setJobStatus]=useState('');
-  const [editor,setEditor]=useState<string>(),[settings,setSettings]=useState(false),[picking,setPicking]=useState<'source'|'mask'>();
+  const [editor,setEditor]=useState<string>(),[settings,setSettings]=useState(false),[picking,setPicking]=useState<'source'|'mask'|'precise'>();
+  const [painting,setPainting]=useState<{id:string;uri:string}>();
+  const [chunkEditing,setChunkEditing]=useState(false);
+  const [toolbarY,setToolbarY]=useState(0);
+  const [saveFailed,setSaveFailed]=useState(false);
+  useEffect(()=>{
+    if(!error||saveFailed)return;
+    const timer=setTimeout(()=>setError(''),5200);
+    return ()=>clearTimeout(timer);
+  },[error,saveFailed]);
   const [currentVersion,setCurrentVersion]=useState<AssetVersion>();
-  const [resultDraft,setResultDraft]=useState<CreativeDraft>(),[assist,setAssist]=useState(false),[undoInput,setUndoInput]=useState<NovelAiDraftInput>();
+  const [resultDraft,setResultDraft]=useState<CreativeDraft>(),[assist,setAssist]=useState(false),[undoInput,setUndoInput]=useState<Partial<NovelAiDraftInput>>();
   useEffect(()=>{if(!undoInput)return;const timer=setTimeout(()=>setUndoInput(undefined),10_000);return()=>clearTimeout(timer);},[undoInput]);
   const [focusPrompt,setFocusPrompt]=useState(false);
   useEffect(()=>{if(!editor)setFocusPrompt(false);},[editor]);
   const [processing,setProcessing]=useState<'enhance'|'upscale'>(),[enhanceInput,setEnhanceInput]=useState<NovelAiDraftInput>(),[processingSource,setProcessingSource]=useState<AssetVersion>();
+  const [refsRevision,setRefsRevision]=useState<string>();
   const [refs,setRefs]=useState<Array<{version_id:string;relative_path:string;state:string}>>([]);
   const lock=useRef(false),latest=useRef(input);latest.current=input;
   const dirty=Boolean(input && baseline && JSON.stringify(input)!==baseline);
@@ -88,9 +101,8 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
     if(assist){setAssist(false);return true;}
     if(historyOpen){Keyboard.dismiss();setHistoryOpen(false);return true;}
     if(importing){setImporting(undefined);return true;}
-    if(editor){Keyboard.dismiss();setEditor(undefined);return true;}
     if(settings){Keyboard.dismiss();setSettings(false);return true;}
-    if(historyOpen){Keyboard.dismiss();setHistoryOpen(false);return true;}
+    if(editor){Keyboard.dismiss();setEditor(undefined);return true;}
     if(processing){exitTool();return true;}
     return false;
   },[picking,assist,historyOpen,editor,settings,processing,exitTool,importing]);
@@ -116,14 +128,14 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
     }
   };
   const {conflict,reload,assertCurrent}=useDraftSync(id,draft,dirty,busy || saving,load,setError);
-  useEffect(()=>{let active=true;if(draft)void creativeService().draftInputs(id).then(rows=>{if(active)setRefs(rows);}).catch(()=>{if(active)setError('底图读取失败，请重新打开草稿');});return()=>{active=false;};},[id,draft?.revision]);
+  useEffect(()=>{let active=true;if(draft)void creativeService().draftInputs(id).then(rows=>{if(active){setRefs(rows);setRefsRevision(draft.id+'/'+draft.revision);}}).catch(()=>{if(active)setError('底图读取失败，请重新打开草稿');});return()=>{active=false;};},[id,draft?.revision]);
   const save=async()=>{
     if(lock.current || conflict || !draft || !latest.current)return false;
     if(!dirty)return true;
     lock.current=true;setSaving(true);setError('');
     const snapshot=latest.current;
-    try{await assertCurrent();await persistImageWorkbenchInput(draft,snapshot,adopt,currentVersion?.id);setBaseline(JSON.stringify(snapshot));return true;}
-    catch(e){setError(creativeError(e,'保存失败'));return false;}finally{lock.current=false;setSaving(false);}
+    try{await assertCurrent();await persistImageWorkbenchInput(draft,snapshot,adopt,currentVersion?.id);setBaseline(JSON.stringify(snapshot));setSaveFailed(false);return true;}
+    catch(e){setSaveFailed(true);setError(creativeError(e,'保存失败'));return false;}finally{lock.current=false;setSaving(false);}
   };
   useWorkbenchLeave(async()=>!lock.current && !conflict && (!dirty || await save()));
   useEffect(()=>{if(!dirty || busy || saving || error || conflict)return;const timer=setTimeout(()=>void save(),600);return()=>clearTimeout(timer);},[input,draft,dirty,busy,saving,error,conflict]);
@@ -149,8 +161,25 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
     try{if(operation==='enhance')setEnhanceInput(await prepareImageEnhancement(version));setProcessingSource(version);setProcessing(operation);setSettings(false);setEditor(undefined);setHistoryOpen(false);}
     catch(e){setError(creativeError(e,'无法打开图片工具'));}finally{lock.current=false;setBusy(false);}
   },[]);
+  const typingPrompt=keyboardVisible&&!historyOpen&&!assist&&!settings&&
+    (editor==='prompt'||editor==='negative'||editor==='characters');
+  const block=activeInput&&!processing?imageIssue(activeInput,key=>{
+    const file=refs.find(r=>r.version_id===key);
+    return file?file.state!=='AVAILABLE':!dirty&&!saving&&!!draft&&refsRevision===draft.id+'/'+draft.revision;
+  }):undefined;
+  const repair=!!block&&!busy&&!pending;
+  const buttonLabel=repair?block:processing==='enhance'?'增强图片':processing==='upscale'?'放大图片':`生成 ${input?.samples??1} 张图片`;
+  const disabled=!!conflict||saving||(!repair&&!ready.canSubmit);
+  const cost=activeInput?estimateAnlas(activeInput,pricingUsage,Math.max(pricingClock,Date.now()),processing):undefined;
   const submit=async()=>{
-    if(lock.current || !draft || !latest.current || !ready.canSubmit || conflict)return;
+    if(lock.current||pending||conflict)return;
+    if(block){
+      Keyboard.dismiss();openEditor('references');
+      if(block==='切换重绘模型')setSettings(true);
+      if(block==='补画蒙版'&&sourceUri&&input?.sourceVersionId)setPainting({id:input.sourceVersionId,uri:sourceUri});
+      return;
+    }
+    if(!draft || !latest.current || !ready.canSubmit)return;
     Keyboard.dismiss();
     lock.current=true;setBusy(true);setError('');
     let requestId:string|undefined;
@@ -189,53 +218,85 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
     }
     finally{lock.current=false;setBusy(false);}
   };
-  const choose=(versionId:string,kind:'source'|'mask')=>update(kind==='source'?{sourceVersionId:versionId,enhancement:null,enhance:false,maskVersionId:null,maskStrokes:[],action:input?.action==='infill'?'infill':'img2img'}:{maskVersionId:versionId,maskStrokes:[]});
-  const importImage=async(kind:'source'|'mask')=>{
-    if(lock.current || !editable)return;lock.current=true;setBusy(true);
-    try{const [image]=await pickImagesFromGallery(1);if(image){if(kind==='source')setImporting(image);else{const result=await importCreativeImage(image,draft?.project_id??undefined);if(result.status==='completed')choose(result.value.versionId,kind);}} }
-    catch(e){setError(creativeError(e,'图片导入失败'));}finally{lock.current=false;setBusy(false);}
+  const replace=(patch:Partial<NovelAiDraftInput>)=>{
+    if(!input)return;
+    setUndoInput(Object.fromEntries(Object.keys(patch).map(k=>[k,input[k as keyof NovelAiDraftInput]])) as Partial<NovelAiDraftInput>);update(patch);
   };
-  const source=refs.find(r=>r.version_id===input?.sourceVersionId), mask=refs.find(r=>r.version_id===input?.maskVersionId);
-  const sourceUri=source?.state==='AVAILABLE'?`${FileSystem.documentDirectory}${source.relative_path}`:undefined;
-  const references=input?<View style={{gap:12}}><TextAction label="导入图片或生成信息" icon="add_photo_alternate" disabled={!editable} onPress={()=>void importImage('source')}/>
-    <SectionHeading title="生成方式" />
-    <SegmentedChoices label="生成方式" options={[{id:'generate',label:'文字生图'},{id:'img2img',label:'图生图'},{id:'infill',label:'局部重绘'}]} value={input.action} disabled={!editable} onChange={action=>update({action,enhance:action==='img2img' && input.enhance,enhancement:action==='img2img'?input.enhancement:null})} />
-    {input.action!=='generate'?<>
-      <Text style={s.muted}>选择底图，输出尺寸与变化强度可在生成设置中调整。</Text>
-      {sourceUri?<Image accessibilityLabel="当前底图" source={{uri:sourceUri}} resizeMode="contain" style={[s.preview,{height:180}]} />:<Text style={s.muted}>{input.sourceVersionId?'底图保存或恢复中…':'尚未选择底图'}</Text>}
-      <View style={s.row}><TextAction label="从素材选择底图" disabled={!editable || saving} onPress={()=>setPicking('source')} /></View>
-      {input.action==='infill'?<>
-        {input.model==='nai-diffusion-5-curated'?<Text style={s.error}>V5 Curated 没有原生重绘模型，请切换 V5 Full 后使用局部重绘。</Text>:null}
-        {input.maskVersionId?<><Text style={s.muted}>已选择蒙版 · 白色重绘，黑色保留</Text>{mask?.state==='AVAILABLE'?<Image source={{uri:`${FileSystem.documentDirectory}${mask.relative_path}`}} style={[s.preview,{height:140}]} resizeMode="contain" />:null}<TextAction label="改为绘制蒙版" disabled={!editable} onPress={()=>update({maskVersionId:null})} /></>:sourceUri?<NovelAiMaskEditor uri={sourceUri} input={input} disabled={!editable} onChange={maskStrokes=>update({maskStrokes,maskVersionId:null})} />:null}
-        <View style={s.row}><TextAction label="从素材选择蒙版" disabled={!editable || saving} onPress={()=>setPicking('mask')} /><TextAction label="导入黑白蒙版" disabled={!editable} onPress={()=>void importImage('mask')} /></View>
-      </>:null}
-    </>:<Text style={s.muted}>从文字开始创作。V5 的底图支持图生图与局部重绘；Vibe 和 Precise Reference 不适用于 V5。</Text>}
-  </View>:null;
+  const choose=(versionId:string,kind:'source'|'mask'|'precise')=>{
+    if(!input)return;
+    if(kind==='precise')replace({preciseReferences:[...input.preciseReferences??[],{versionId,type:'character&style',sameOutfit:true,strength:1}]});
+    else if(kind==='source')replace(baseImage(versionId));
+    else if(input.sourceVersionId)replace(applyMask(input,input.sourceVersionId,[],versionId));
+  };
+  const importImage=async(kind:'source'|'mask'|'precise'|'metadata')=>{
+    if(lock.current||!editable)return;
+    lock.current=true;setBusy(true);
+    try{
+      const [image]=await pickImagesFromGallery(1);
+      if(!image)return;
+      if(kind==='metadata'){setImporting(image);return;}
+      const result=await importCreativeImage(image,draft?.project_id??undefined);
+      if(result.status!=='completed')throw new Error('图片导入失败，请重新选择');
+      choose(result.value.versionId,kind);
+    }catch(e){setError(creativeError(e,'图片导入失败'));}finally{lock.current=false;setBusy(false);}
+  };
+  const uriFor=(id?:string|null)=>{
+    const file=refs.find(r=>r.version_id===id);
+    return file?.state==='AVAILABLE'&&file.relative_path?FileSystem.documentDirectory+file.relative_path:undefined;
+  };
+  const sourceUri=input?.action!=='generate'?uriFor(input?.sourceVersionId):undefined;
+  const references=input?<ImageReferencePanel input={input} sourceUri={sourceUri} maskUri={uriFor(input.maskVersionId)}
+    change={update} replace={replace} editable={editable&&!saving}
+    settings={()=>setSettings(true)} gallery={kind=>void importImage(kind)} library={mask=>setPicking(mask?'mask':'source')}
+    current={currentVersion?.state==='AVAILABLE'&&currentVersion.id!==input.sourceVersionId?()=>choose(currentVersion.id,'source'):undefined}
+    paint={()=>{if(sourceUri&&input.sourceVersionId)setPainting({id:input.sourceVersionId,uri:sourceUri});}}>
+    <PreciseReferences input={input} files={refs} editable={editable&&!saving} onLibrary={()=>setPicking('precise')} onGallery={()=>void importImage('precise')} onChange={preciseReferences=>replace({preciseReferences})}/>
+  </ImageReferencePanel>:null;
   return <WorkspaceDensity.Provider value><DenseToolControls.Provider value><SafeAreaView edges={embedded?[]:['top','bottom','left','right']} style={s.screen}><KeyboardSurface style={{flex:1}}>
     {!embedded?<View style={c.header}><IconAction label="返回" icon="arrow_back" disabled={busy || saving} onPress={()=>{if(!closePanel())router.canGoBack()?router.back():router.replace('/(tabs)/create');}} /><Text style={c.headerTitle}>图片创作</Text><Text numberOfLines={1} style={c.caption}>{activeInput?novelAiModelName(activeInput.model):'读取中…'}</Text><IconAction label="创作账号" icon="key" onPress={()=>router.push({pathname:'/settings-panel',params:{section:'accounts',requestId:createId(),surface:'image-draft',draftId:id}})} /></View>:null}
     {conflict?<View style={c.notice}><Text style={s.error}>草稿已在其他入口更新，本页输入已保留。</Text><TextAction label="载入最新草稿" disabled={busy || saving} onPress={()=>Alert.alert('载入最新草稿','这会放弃本页尚未保存的修改。',[{text:'保留本页',style:'cancel'},{text:'载入最新',onPress:()=>void reload().catch(e=>setError(creativeError(e)))}])} /></View>:null}
-    {error?<View style={c.notice}><Text accessibilityRole="alert" style={s.error}>{error}</Text>{dirty?<TextAction label="重试保存草稿" disabled={busy || saving} onPress={()=>void save()} />:null}</View>:null}
     <WorkbenchScope draft={draft} />
-    <NovelAiUsageBar onUsage={setPricingUsage} inline refreshKey={`${(resultDraft??draft)?.job_id??''}:${['SUCCEEDED','PARTIAL_SUCCEEDED','FAILED','CANCELLED','UNKNOWN'].includes(jobStatus)?jobStatus:''}`} />
+    <View style={keyboardVisible?{display:'none'}:undefined}><NovelAiUsageBar onUsage={setPricingUsage} inline refreshKey={`${(resultDraft??draft)?.job_id??''}:${['SUCCEEDED','PARTIAL_SUCCEEDED','FAILED','CANCELLED','UNKNOWN'].includes(jobStatus)?jobStatus:''}`} /></View>
     <View onLayout={event=>{setBounds(event.nativeEvent.layout);if(!Keyboard.isVisible()&&!TextInput.State.currentlyFocusedInput())setCanvasHeight(event.nativeEvent.layout.height);}} style={{flex:1,minHeight:0,overflow:'hidden'}}>
-      <View testID="image-workbench-canvas" style={historyOpen?{flex:1,minHeight:0,minWidth:0}:{height:canvasHeight??bounds.height,minWidth:0,paddingBottom:60}}>{draft?<CreativeResults draft={resultDraft??draft} initialVersionId={processingSource?.id??enhanceInput?.sourceVersionId??undefined} canvas disabled={busy || saving || pending} onCurrentVersion={showVersion} onJobStatus={setJobStatus} onEnhance={version=>void openProcessing(version,'enhance')} onUpscale={version=>void openProcessing(version,'upscale')} onReuse={editable?reuse:undefined} onUseImage={editable?((version,action)=>{closeProcessing();update({action,sourceVersionId:version.id,enhance:false,enhancement:null,maskVersionId:null,maskStrokes:[]});openEditor('references');}):undefined} historyVisible={historyOpen} onHistoryVisibilityChange={changeHistory} />:null}</View>
-      {activeInput && !historyOpen?<ImageEditorDrawer fill={assist||settings} expanded={Boolean(settings||editor||assist)} height={bounds.height} wide={layout.sideBySide} onExpand={()=>{if(!settings&&!editor&&!assist)openEditor('prompt');}} onCollapse={()=>{Keyboard.dismiss();setEditor(undefined);setSettings(false);setAssist(false);}} summary={<View style={c.promptRow}><TextInput accessibilityLabel="图片提示词" placeholder="描述画面…" placeholderTextColor={COLORS.textMuted} value={activeInput.prompt} onChangeText={prompt=>updateActive({prompt})} editable={editable} onFocus={()=>{setFocusPrompt(true);openEditor('prompt');}} style={[c.prompt,{height:40,minHeight:32}]} /><IconAction label="提示词助手" icon="smart_toy" disabled={!editable} onPress={openAssist}/></View>}>
-        {assist?<PromptAssistSheet sessionId={`image:${initialId}`} workspaceId={`image:${draft?.target_asset_id??initialId}`} image={activeInput} prompt={activeInput.prompt} kind="image" disabled={!editable} onApply={prompt=>{setUndoInput(activeInput);updateActive({prompt});}} onApplyPatch={patch=>{setUndoInput(activeInput);updateActive(patch);}} onClose={()=>setAssist(false)}/>:settings?<NovelAiSettings inline input={input!} update={update} editable={editable} onClose={closeSettings} />:<NovelAiPromptEditor focusPrompt={focusPrompt} onAssist={openAssist} inline input={activeInput} update={updateActive} editable={editable} tab={editor??'prompt'} setTab={setEditor} onClose={()=>{Keyboard.dismiss();setEditor(undefined);}} references={processing==='enhance'?<Text style={s.muted}>使用当前增强原图</Text>:references} />}
+      <View testID="image-workbench-canvas" style={historyOpen?{flex:1,minHeight:0,minWidth:0}:{height:canvasHeight??bounds.height,minWidth:0,paddingBottom:60}}>{draft?<CreativeResults draft={resultDraft??draft} initialVersionId={processingSource?.id??enhanceInput?.sourceVersionId??undefined} canvas disabled={busy || saving || pending} onCurrentVersion={showVersion} onJobStatus={setJobStatus} onEnhance={version=>void openProcessing(version,'enhance')} onUpscale={version=>void openProcessing(version,'upscale')} onPrecise={editable&&input?.model.startsWith('nai-diffusion-5')&&input.action!=='infill'?version=>{closeProcessing();choose(version.id,'precise');openEditor('references');}:undefined} onReuse={editable?reuse:undefined} onUseImage={editable?((version,action)=>{
+        if(action==='infill'){
+          if(input?.model==='nai-diffusion-5-curated'){setError('局部重绘需要切换到 V5 Full');return;}
+          if(version.relativePath)setPainting({id:version.id,uri:FileSystem.documentDirectory+version.relativePath});
+          return;
+        }
+        closeProcessing();choose(version.id,'source');openEditor('references');
+      }):undefined} historyVisible={historyOpen} onHistoryVisibilityChange={changeHistory} />:null}</View>
+      {activeInput && !historyOpen?<ImageEditorDrawer fill={assist||settings||keyboardVisible} expanded={Boolean(settings||editor||assist)} height={bounds.height} wide={layout.sideBySide} onExpand={()=>{if(!settings&&!editor&&!assist)openEditor('prompt');}} onCollapse={()=>{Keyboard.dismiss();setEditor(undefined);setSettings(false);setAssist(false);}} summary={<View style={c.promptRow}><TextInput accessibilityLabel="图片提示词" placeholder="描述画面…" placeholderTextColor={COLORS.textMuted} value={activeInput.prompt} onChangeText={prompt=>updateActive({prompt})} editable={editable} onFocus={()=>{setFocusPrompt(true);openEditor('prompt');}} style={[c.prompt,{height:40,minHeight:32}]} /><IconAction label="提示词助手" icon="smart_toy" disabled={!editable} onPress={openAssist}/></View>}>
+        {assist?<PromptAssistSheet sessionId={`image:${initialId}`} workspaceId={`image:${draft?.target_asset_id??initialId}`} image={activeInput} prompt={activeInput.prompt} kind="image" disabled={!editable} onApply={prompt=>{setUndoInput(activeInput);updateActive({prompt});}} onApplyPatch={patch=>{setUndoInput(activeInput);updateActive(patch);}} onClose={()=>setAssist(false)}/>:settings?<NovelAiSettings inline input={input!} update={update} editable={editable} onClose={closeSettings} />:<NovelAiPromptEditor onEditingChunk={setChunkEditing} referenceIssue={block} focusPrompt={focusPrompt} onAssist={openAssist} inline input={activeInput} update={updateActive} editable={editable} tab={editor??'prompt'} setTab={next=>{Keyboard.dismiss();setFocusPrompt(false);setEditor(next);}} onClose={()=>{Keyboard.dismiss();setEditor(undefined);}} references={processing==='enhance'?<Text style={s.muted}>使用当前增强原图</Text>:references} />}
       </ImageEditorDrawer>:null}
       {!settings && !editor && !assist && !historyOpen && processing?<ScrollView keyboardShouldPersistTaps="handled" testID="image-processing-overlay" style={[c.toolOverlay,layout.sideBySide?{left:undefined,width:layout.panelWidth,maxHeight:bounds.height}:{maxHeight:Math.max(180,bounds.height*0.7)}]} contentContainerStyle={{flexGrow:1}}>
         <Text style={[c.caption,{backgroundColor:COLORS.surface,paddingHorizontal:12,paddingTop:6}]}>处理原图{processingSource?` · v${processingSource.versionNo}`:''} · {enhanceInput?.enhancement?`${enhanceInput.enhancement.sourceWidth} × ${enhanceInput.enhancement.sourceHeight}`:processingSource?'2× 放大':''}</Text>
         {processing==='enhance' && enhanceInput?<NovelAiEnhancePanel input={enhanceInput} editable={!busy && !pending} update={patch=>setEnhanceInput(old=>old?{...old,...patch}:old)} onClose={closeProcessing} />:processing==='upscale'?<View style={c.toolCard}><View style={s.row}><Text style={{color:COLORS.text,fontWeight:'600'}}>清晰放大 · 2×</Text><IconAction label="关闭放大" icon="close" onPress={closeProcessing} disabled={busy} /></View><Text style={c.caption}>宽高各放大 2 倍，保留原图并新增版本。</Text></View>:null}
       </ScrollView>:null}
     </View>
-    {input && !historyOpen?<View style={[assist?{display:'none'}:undefined,c.composer,{width:'100%',maxWidth:760,alignSelf:'center'}]}>
+    {painting&&input?<MaskCanvas uri={painting.uri} input={input}
+      initial={painting.id===input.sourceVersionId&&input.action==='infill'?input.maskStrokes:[]}
+      close={()=>setPainting(undefined)} apply={strokes=>{
+        closeProcessing();replace(applyMask(input,painting.id,strokes,null));setPainting(undefined);openEditor('references');
+      }}/>:null}
+    {input && !historyOpen?<View onLayout={e=>setToolbarY(e.nativeEvent.layout.y)} style={[assist||chunkEditing&&editor==='chunks'&&!settings?{display:'none'}:undefined,c.composer,{width:'100%',maxWidth:760,alignSelf:'center'}]}>
 
 
 
-      <View style={c.generateRow}>{undoInput?<IconAction label="撤销修改" icon="undo" disabled={busy||saving||pending} onPress={()=>{if(processing==='enhance')setEnhanceInput(undoInput);else setInput(undoInput);setUndoInput(undefined);setError('');}}/>:null}<IconAction label="生成设置" icon="tune" disabled={processing==='upscale'} selected={settings} onPress={()=>{Keyboard.dismiss();setHistoryOpen(false);setAssist(false);setEditor(undefined);setSettings(!settings);}} /><IconAction label="展开画面编辑" icon="edit" selected={Boolean(editor)} onPress={()=>editor?setEditor(undefined):openEditor('prompt')} /><Pressable accessibilityRole="button" accessibilityLabel={processing==='enhance'?'增强图片':processing==='upscale'?'放大图片':`生成 ${input.samples} 张图片`} accessibilityState={{disabled:!ready.canSubmit || saving || conflict}} accessibilityHint={!ready.canSubmit?ready.label:undefined} disabled={!ready.canSubmit || saving || conflict} onPress={()=>void submit()} style={({pressed})=>[c.generate,(!ready.canSubmit || saving || conflict) && {opacity:0.4},pressed && {opacity:0.9,transform:[{scale:0.985}]}]}><Text style={c.generateText}>{busy?'处理中…':jobStatus==='UNKNOWN' && pending?'请核查原任务':pending?'生成中…':processing==='enhance'?'Enhance':processing==='upscale'?'放大 2×':`生成 ${input.samples} 张图片`}</Text></Pressable><IconAction label="生成历史" icon="list_alt" selected={historyOpen} onPress={()=>changeHistory(!historyOpen)} /></View>
-      <Text accessibilityLiveRegion="polite" style={c.cost}>{saving?'正在保存输入…':dirty?'输入待保存':pending?'生成中可继续编辑下一张，完成后再提交':`${input.width} × ${input.height} · ${input.steps} 步 · ${input.seed===null?'随机 Seed':`Seed ${input.seed}`} · ${anlasEstimateLabel(estimateAnlas(activeInput??input,pricingUsage,Math.max(pricingClock,Date.now()),processing))}`}</Text>
+      <View style={c.generateRow}>{undoInput?<IconAction label="撤销修改" icon="undo" disabled={busy||saving||pending} onPress={()=>{if(processing==='enhance')setEnhanceInput(old=>old?{...old,...undoInput}:old);else update(undoInput);setUndoInput(undefined);setError('');}}/>:null}<IconAction label="生成设置" icon="tune" disabled={processing==='upscale'} selected={settings} onPress={()=>{Keyboard.dismiss();setHistoryOpen(false);setAssist(false);setSettings(!settings);}} /><IconAction label="展开画面编辑" icon="edit" selected={Boolean(editor)} onPress={()=>settings?openEditor(editor??'prompt'):editor?setEditor(undefined):openEditor('prompt')} /><Pressable accessibilityRole="button" accessibilityLabel={buttonLabel}
+        accessibilityState={{disabled}} accessibilityHint={repair?'打开参考图修复缺项':!ready.canSubmit?ready.label:cost?.status==='unknown'?cost.reason:undefined}
+        disabled={disabled} onPress={()=>void submit()} style={({pressed})=>[c.generate,(disabled&&!saving)&&{backgroundColor:COLORS.textMuted},pressed&&{opacity:0.9}]}>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={c.generateText}>{busy?'处理中…':pending?(jobStatus==='UNKNOWN'?'请核查原任务':'生成中…'):repair?block:processing?buttonLabel:`${imageMode(input)?imageMode(input)+' · ':''}生成 ${input.samples} 张图片`}</Text>
+        {!processing&&!repair&&!busy&&!pending?<Text numberOfLines={1} style={c.price}>{cost?.status==='estimate'?cost.amount:'—'} Anlas</Text>:null}
+      </Pressable><IconAction label="生成历史" icon="history"  selected={historyOpen} onPress={()=>changeHistory(!historyOpen)} /></View>
     </View>:null}
+    {error?<View style={[c.feedback,{top:Math.max(0,toolbarY-62)}]}>
+      <Text accessibilityRole="alert" style={{flex:1,fontSize:12,color:COLORS.text}}>{error}</Text>
+      {saveFailed&&dirty?<TextAction label="重试保存草稿" disabled={busy||saving} onPress={()=>void save()}/>:<IconAction label="关闭提示" icon="close" onPress={()=>setError('')}/>}
+    </View>:null}
+    <TagSuggestionBar visible={typingPrompt}/>
     {importing&&input?<NovelAiImageImport image={importing} input={input} onClose={()=>setImporting(undefined)} onApply={patch=>{setUndoInput(input);update(patch);openEditor('prompt');}} onUseImage={async()=>{const result=await importCreativeImage(importing,draft?.project_id??undefined);if(result.status!=='completed')throw new Error('图片导入未完成');choose(result.value.versionId,'source');openEditor('references');}}/>:null}
-    {picking?<CreativeAssetPicker kind="image" purpose={picking==='mask'?'mask':'source'} target="当前图片创作" projectId={draft?.project_id??undefined} onClose={()=>setPicking(undefined)} onChoose={async version=>choose(version.id,picking)} />:null}
+    {picking?<CreativeAssetPicker kind="image" purpose={picking==='precise'?'reference':picking==='mask'?'mask':'source'} target="当前图片创作" projectId={draft?.project_id??undefined} onClose={()=>setPicking(undefined)} onChoose={async version=>choose(version.id,picking)} />:null}
 
   </KeyboardSurface></SafeAreaView></DenseToolControls.Provider></WorkspaceDensity.Provider>;
 }
@@ -249,9 +310,10 @@ const c=StyleSheet.create({
   promptRow:{flexDirection:'row',alignItems:'center',paddingLeft:8,backgroundColor:COLORS.background,borderRadius:10},
   prompt:{flex:1,height:52,minHeight:52,maxHeight:52,textAlignVertical:'center',fontSize:13,lineHeight:18,color:COLORS.text,paddingVertical:8,paddingHorizontal:4},
   generateRow:{flexDirection:'row',alignItems:'center',gap:6},
-  generate:{flex:1,minHeight:40,alignItems:'center',justifyContent:'center',backgroundColor:COLORS.primary,borderRadius:10,paddingHorizontal:10},
-  generateText:{fontSize:14,fontWeight:'700',color:COLORS.onPrimary},
-  cost:{fontSize:10,lineHeight:14,color:COLORS.textMuted,textAlign:'center'},
+  price:{fontSize:11,fontWeight:'600',includeFontPadding:false,textAlign:'center',color:COLORS.onPrimary,backgroundColor:COLORS.primaryActive,borderRadius:6,paddingHorizontal:6,paddingVertical:3},
+  generate:{flex:1,flexDirection:'row',gap:4,minHeight:40,alignItems:'center',alignContent:'center',justifyContent:'center',backgroundColor:COLORS.primary,borderRadius:10,paddingHorizontal:10,paddingVertical:4},
+  generateText:{flexShrink:1,fontSize:14,fontWeight:'700',includeFontPadding:false,textAlign:'center',color:COLORS.onPrimary},
+  feedback:{position:'absolute',left:10,right:10,zIndex:30,elevation:6,backgroundColor:COLORS.surfaceRaised,paddingHorizontal:12,minHeight:44,borderRadius:12,flexDirection:'row',alignItems:'center',gap:6},
   toolOverlay:{position:'absolute',bottom:0,right:0,left:0,zIndex:21,elevation:13,borderTopLeftRadius:16,borderTopRightRadius:16,overflow:'hidden',flexGrow:0,flexShrink:0,borderWidth:StyleSheet.hairlineWidth,borderColor:COLORS.border,backgroundColor:COLORS.surface},
   toolCard:{padding:12,gap:8,borderWidth:1,borderColor:COLORS.border,borderRadius:8,backgroundColor:COLORS.surface},
 });

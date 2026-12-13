@@ -6,7 +6,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import CryptoJS from 'crypto-js';
 import type { AppDatabase } from '../storage/appDatabase';
 import { getDatabase } from '../storage/databaseClient';
-import { novelAiDraftInput, novelAiSourceIds, prepareNovelAiRequest } from './novelAiProtocol';
+import { novelAiDraftInput, referenceConflict, novelAiSourceIds, prepareNovelAiRequest } from './novelAiProtocol';
 import { creativeFiles } from './runtime';
 import { readCreativeDraft, readDraftInputs } from './drafts';
 import { creativeAccounts, creativeBudget } from './accountRuntime';
@@ -40,10 +40,26 @@ export async function prepareCreativeImage(id: string) {
     if (!NativeModules.AutoDLMedia?.prepareNovelAiImage) throw new Error('请安装支持图生图的新版 Android 应用');
     return NativeModules.AutoDLMedia.prepareNovelAiImage(`${FileSystem.documentDirectory}${ref.relative_path}`, input.width, input.height, mask, '[]') as Promise<string>;
   };
-  let media: { image: string; mask?: string } | undefined;
+  const conflict=referenceConflict(input);
+  if(conflict)throw new Error(conflict);
+  const media: { image?: string; mask?: string; precise?:string[] }={};
+  if(input.preciseReferences?.length){
+    if(!NativeModules.AutoDLMedia?.prepareNovelAiReference)throw new Error('请更新应用后再使用精确参考');
+    media.precise=[];
+    let size=0;
+    for(const {versionId} of input.preciseReferences){
+      const ref=refs.find(r=>r.version_id===versionId);
+      if(!ref?.relative_path||!ref.mime?.startsWith('image/')||ref.state!=='AVAILABLE'||(await creativeFiles().verify(versionId))?.state!=='AVAILABLE')
+        throw new Error('精确参考图已失效，请恢复原件或移除引用');
+      const image:string=await NativeModules.AutoDLMedia.prepareNovelAiReference(FileSystem.documentDirectory+ref.relative_path);
+      size+=image.length;
+      if(size>36*1024*1024)throw new Error('精确参考图总大小超出请求限制，请减少参考图');
+      media.precise.push(image);
+    }
+  }
   if (input.action !== 'generate') {
     if (novelAiSourceIds(input).some(id => !refs.some(r => r.version_id === id))) throw new Error('底图或蒙版关联已改变，请重新选择');
-    media = { image: await source(input.sourceVersionId) };
+    media.image=await source(input.sourceVersionId);
     if (input.action === 'infill') media.mask = input.maskVersionId ? await source(input.maskVersionId, true) : await NativeModules.AutoDLMedia.prepareNovelAiImage('', input.width, input.height, true, JSON.stringify(input.maskStrokes));
   }
   const request = prepareNovelAiRequest(input, Math.random, media);

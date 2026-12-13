@@ -18,11 +18,11 @@ export function ListAction({ label, onPress, icon, secondary = false, disabled =
 export function ListFilters<T extends string>({ label, options, value, onChange, compact=false }: {
   compact?:boolean;label: string; options: ReadonlyArray<{ id: T; label: string }>; value: T; onChange: (value: T) => void;
 }) {
-  return <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[listUI.filters,compact && {marginVertical:0,gap:6}]}>
+  return <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[listUI.filters,compact && {marginVertical:6,gap:4}]}>
     {options.map(option => <Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={option.label}
       accessibilityState={{ checked: value === option.id }} onPress={() => onChange(option.id)}
-      style={({ pressed }) => [listUI.filter,compact && {minHeight:48,paddingVertical:7,paddingHorizontal:10,borderRadius:8,flexGrow:0}, value === option.id && listUI.filterActive, pressed && listUI.pressed]}>
-      <Text style={[listUI.filterText, value === option.id && listUI.filterTextActive]}>{option.label}</Text>
+      style={({ pressed }) => [listUI.filter,compact && {minHeight:40,paddingVertical:5,paddingHorizontal:5,borderRadius:8,flexGrow:1}, value === option.id && listUI.filterActive, pressed && listUI.pressed]}>
+      <Text style={[listUI.filterText,compact&&{fontSize:12}, value === option.id && listUI.filterTextActive]}>{option.label}</Text>
     </Pressable>)}
   </View>;
 }

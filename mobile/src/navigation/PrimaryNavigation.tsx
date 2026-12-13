@@ -19,7 +19,7 @@ type TabProps={state:{index:number;routes:Array<{name:string;key:string}>};navig
 export function PrimaryTabBar({state,navigation}:TabProps){
  const context=useContext(Context),[keyboard,setKeyboard]=useState(Keyboard.isVisible());
  useEffect(()=>{const show=Keyboard.addListener('keyboardDidShow',()=>setKeyboard(true)),hide=Keyboard.addListener('keyboardDidHide',()=>setKeyboard(false));return()=>{show.remove();hide.remove();};},[]);
- if(keyboard)return null;
+ if(keyboard||state.routes[state.index].name==='tasks')return null;
  const current=state.routes[state.index].name;
  return <View accessibilityLabel="主导航" style={{flexDirection:'row',backgroundColor:COLORS.surface,borderTopWidth:1,borderColor:COLORS.border,paddingTop:6,paddingBottom:4}}>
   {primaryDestinations.map(item=><Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{selected:current===item.id}} onPress={()=>{

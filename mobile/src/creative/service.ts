@@ -53,7 +53,7 @@ function stable(value: unknown): string {
 }
 function changed(result: unknown) { if (Number((result as { changes?: number }).changes) !== 1) throw new Error('REVISION_CONFLICT'); }
 type Row = Record<string, any>;
-const project = (r: Row): CreativeProject => ({ id: r.id, title: r.title, brief: r.brief, revision: r.revision, archivedAt: r.archived_at ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at });
+const project = (r: Row): CreativeProject => ({ ...(r.shot_count!=null?{shotCount:r.shot_count,assetCount:r.asset_count}:{}), id: r.id, title: r.title, brief: r.brief, revision: r.revision, archivedAt: r.archived_at ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at });
 const asset = (r: Row): CreativeAsset => ({ id: r.id, title: r.title, kind: r.kind, currentVersionId: r.current_version_id ?? undefined, revision: r.revision, createdAt: r.created_at, updatedAt: r.updated_at });
 
 export function createCreativeService(db: AppDatabase, deps = { id: createId, now: Date.now }) {
@@ -72,7 +72,11 @@ export function createCreativeService(db: AppDatabase, deps = { id: createId, no
     creationRecords: (options?:CreationQuery) => readCreationRecords(db,options),
     draftInputs: (id: string) => readDraftInputs(db, id),
     drafts: (projectId?: string) => db.getAllAsync<import('./drafts').CreativeDraft>("SELECT d.*,EXISTS(SELECT 1 FROM creative_draft_inputs i WHERE i.draft_id=d.id) AS has_inputs FROM creative_generation_drafts d WHERE (? IS NULL OR project_id=?) AND state!='DISCARDED' ORDER BY updated_at DESC,id DESC LIMIT 100", projectId ?? null, projectId ?? null),
-    async projects(archived = false): Promise<CreativeProject[]> { return (await db.getAllAsync<Row>('SELECT * FROM creative_projects WHERE (archived_at IS NOT NULL)=? ORDER BY updated_at DESC,id DESC', archived ? 1 : 0)).map(project); },
+    async projects(archived = false): Promise<CreativeProject[]> { return (await db.getAllAsync<Row>(`SELECT p.*,
+      (SELECT count(*) FROM creative_shots WHERE project_id=p.id AND deleted_at IS NULL) shot_count,
+      (SELECT count(*) FROM creative_project_assets a WHERE a.project_id=p.id AND NOT EXISTS
+        (SELECT 1 FROM creative_asset_trash t WHERE t.asset_id=a.asset_id)) asset_count
+      FROM creative_projects p WHERE (p.archived_at IS NOT NULL)=? ORDER BY p.updated_at DESC,p.id DESC`, archived ? 1 : 0)).map(project); },
     async project(id: string) { const row = await db.getFirstAsync<Row>('SELECT * FROM creative_projects WHERE id=?', id); return row ? project(row) : undefined; },
     async isTrashed(id: string) { return Boolean(await db.getFirstAsync('SELECT asset_id FROM creative_asset_trash WHERE asset_id=?', id)); },
     async asset(id: string) { const row = await db.getFirstAsync<Row>('SELECT * FROM creative_assets WHERE id=?', id); return row ? asset(row) : undefined; },

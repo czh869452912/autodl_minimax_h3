@@ -20,6 +20,7 @@ export function completionToken(text: string, selection: {start: number; end: nu
  while (start < caret && /[\s{\[]/.test(text[start])) start++;
  if (text.slice(start, start + 7) === 'artist:') start += 7;
  const query = text.slice(start, caret).trim();
+ if (query.includes('!macro:') || query.includes('@')) return;
  if (query.length < 2 || query.length > 80 || /["{}\[\]|<>\r\n]/.test(query) || /^[+-]?[\d.]+$/.test(query) || query.split(/\s+/).length > 5) return;
  return {start, end: caret, query};
 }

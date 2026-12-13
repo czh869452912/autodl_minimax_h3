@@ -72,21 +72,21 @@ export default function TasksScreen() {
   return <View style={[styles.container, layout.contentStyle]}>
     <FlatList ListHeaderComponent={<View>
     <View style={styles.heading}>
-      <Text style={styles.title}>任务队列</Text>
+      <Text style={[styles.syncStatus,{flexShrink:1}]}>{refreshing?'正在刷新…':updated?'更新于 '+updated:'任务进度'}</Text>
       <View style={styles.headingActions}>
         <Pressable accessibilityRole="button" accessibilityLabel={monitoring ? '停止持续监控' : '开启持续监控'} disabled={monitorBusy} accessibilityState={{ checked: monitoring, busy: monitorBusy }} onPress={() => void toggleMonitoring()} style={({ pressed }) => [styles.refresh, monitoring && styles.monitoring, pressed && listUI.pressed, monitorBusy && listUI.disabled]}><AppIcon name={monitoring ? 'notifications_active' : 'notifications'} size={20} color={monitoring ? COLORS.primaryActive : COLORS.textMuted} /><Text style={styles.controlText}>{monitoring ? '停止监控' : '持续监控'}</Text></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="刷新任务" accessibilityState={{ busy: refreshing }} onPress={refresh} style={({ pressed }) => [styles.refresh, pressed && listUI.pressed]}>{refreshing ? <ActivityIndicator size="small" color={COLORS.primaryActive} /> : <AppIcon name="refresh" size={20} color={COLORS.textMuted} />}<Text style={styles.controlText}>刷新</Text></Pressable>
       </View>
     </View>
 
-    {refreshing || snapshot.activity.activeTaskCount > 0 || updated ? <Text style={styles.syncStatus}>{refreshing ? '正在刷新…' : snapshot.work.phase === 'running' ? '正在同步任务' : snapshot.activity.remainingDue + snapshot.activity.remainingScheduled > 0 ? '等待下一次同步' : snapshot.activity.activeTaskCount > 0 ? '本机同步暂无排期，请查看任务提示；服务端任务可能仍在执行' : '列表更新于 ' + updated}</Text> : null}
+    {!refreshing && snapshot.activity.activeTaskCount > 0 ? <Text style={styles.syncStatus}>{refreshing ? '正在刷新…' : snapshot.work.phase === 'running' ? '正在同步任务' : snapshot.activity.remainingDue + snapshot.activity.remainingScheduled > 0 ? '等待下一次同步' : snapshot.activity.activeTaskCount > 0 ? '本机同步暂无排期，请查看任务提示；服务端任务可能仍在执行' : '列表更新于 ' + updated}</Text> : null}
     {snapshot.work.phase === 'running' ? <Text style={styles.syncStatus}>后台处理中…</Text> : null}
     {snapshot.work.phase === 'backoff' ? <Text style={styles.syncStatus}>后台处理将在稍后重试</Text> : null}
     {snapshot.phase === 'stale' ? <Text style={styles.syncError}>{'状态可能已过期：' + snapshot.read.error}</Text> : null}
     {maintenanceError ? <Text accessibilityRole="alert" style={styles.syncError}>{maintenanceError}</Text> : null}
     {background.phase === 'failed' ? <View style={listUI.notice}><Text accessibilityRole="alert" style={styles.syncError}>后台同步注册失败，回到应用时会重试；前台任务仍可继续。</Text><ListAction secondary icon="refresh" label="重试后台同步注册" onPress={() => { void backgroundRegistration.retry(); }} /></View> : null}
     {(monitoring || snapshot.activity.activeTaskCount > 0) && (monitoring ? <Text style={styles.syncStatus}>持续监控所有任务；任务及下载、保存操作完成后自动停止。系统可能延迟或终止后台执行。{monitor.notificationsEnabled === false ? '完成通知未开启。' : ''}</Text> : monitor.stopReason === 'user' ? <Text style={styles.syncStatus}>持续监控已由你停止。</Text> : monitor.stopReason === 'timeout' ? <Text style={styles.syncError}>已达到系统后台运行时限，持续监控已停止；可重新开启。</Text> : monitor.stopReason === 'complete' ? <Text style={styles.syncStatus}>任务及相关操作已完成，持续监控已自动停止。</Text> : monitor.enabled ? <Text style={styles.syncError}>持续监控当前未运行，可重新开启。</Text> : monitor.stopReason === 'headless-failed' || monitor.stopReason === 'start-failed' ? <Text style={styles.syncError}>持续监控启动失败，请重试。</Text> : null)}
-    <ListFilters label="任务筛选" options={[{ id: 'all', label: '全部' }, { id: 'active', label: '进行中' }, { id: 'failed', label: '失败' }, { id: 'archived', label: '已归档' }]} value={filter} onChange={value => { setFilter(value); setPageError(''); }} />
+    <ListFilters compact label="任务筛选" options={[{ id: 'all', label: '全部' }, { id: 'active', label: '进行中' }, { id: 'failed', label: '失败' }, { id: 'archived', label: '已归档' }]} value={filter} onChange={value => { setFilter(value); setPageError(''); }} />
     </View>} keyboardDismissMode="on-drag" data={snapshot.items} initialNumToRender={12} maxToRenderPerBatch={8} windowSize={7} updateCellsBatchingPeriod={50} removeClippedSubviews={false}
       keyExtractor={item => item.id} contentContainerStyle={styles.list} refreshing={refreshing} onRefresh={refresh}
       onEndReached={() => { if (pageBusy || pageError || !snapshot.nextCursor) return; setPageBusy(true); void session.loadMore().catch(() => setPageError('加载更多失败')).finally(() => setPageBusy(false)); }}

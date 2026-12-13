@@ -27,20 +27,28 @@ export function promptWeightColor(weight:number){
 }
 
 /** Styled native text spans keep selection, multiline editing and IME composition in one input. */
-export function WeightedPromptInput({value='',model,...props}:Omit<TextInputProps,'value'|'children'> & {value?:string;model?:string}){
+import type {TagSuggestion} from './tagDictionary';
+export function WeightedPromptInput({macros,resolveMacro,value='',model,...props}:Omit<TextInputProps,'value'|'children'> & {value?:string;model?:string;macros?:TagSuggestion[];resolveMacro?:(name:string,start:number,end:number)=>{text:string;caret:number}|undefined}){
+  const resolve=useRef(resolveMacro);resolve.current=resolveMacro;
   const runs=useMemo(()=>promptWeightRuns(value),[value]),completion=useTagCompletion(),owner=useRef({}).current,input=useRef<TextInput>(null);
   const [focused,setFocused]=useState(false),[selection,setSelection]=useState({start:0,end:0}),[replacement,setReplacement]=useState<{start:number;end:number}>();
-  const accepted=useRef<string|undefined>(undefined),pending=useRef<{text:string;caret:number}|undefined>(undefined);
+  const accepted=useRef<{text:string;caret:number}|undefined>(undefined),pending=useRef<{text:string;caret:number}|undefined>(undefined);
   const live=useRef({value,selection});live.current={value,selection};
   useEffect(()=>{
     if(!completion||!model||!focused||props.editable===false)return;
-    if(accepted.current===value){completion.hide(owner);return;}
-    const token=completionToken(value,selection);if(!token){completion.hide(owner);return;}
-    completion.show({owner,query:token.query,model,target:findNodeHandle(input.current),apply:tag=>{
+    if(accepted.current?.text===value && (pending.current ||
+        (selection.start===accepted.current.caret&&selection.end===selection.start))){
+      completion.hide(owner);return;
+    }
+    if(!pending.current)accepted.current=undefined;
+    const macro=macros&&selection.start===selection.end?value.slice(0,selection.start).match(/@([^@,，\n]*)$/):null;
+    const token=macro?{start:selection.start-macro[0].length,end:selection.end,query:macro[1]}:completionToken(value,selection);if(!token){completion.hide(owner);return;}
+    completion.show({owner,chunks:macro?macros?.filter(m=>m.name.toLowerCase().includes(token.query.toLowerCase())):undefined,query:token.query,model,target:findNodeHandle(input.current),apply:tag=>{
       if(live.current.value!==value||live.current.selection.start!==selection.start||live.current.selection.end!==selection.end)return;
-      const next=replaceCompletion(value,token,tag);
+      const next=macro?resolve.current?.(tag,token.start,token.end):replaceCompletion(value,token,tag);
+      if(!next)return;
       if(props.maxLength!=null&&next.text.length>props.maxLength)return;
-      accepted.current=next.text;pending.current=next;
+      accepted.current=next;pending.current=next;
       const native=NativeModules.AutoDLMedia?.replaceFocusedPrompt,target=findNodeHandle(input.current);
       if(native && target!=null){
         void native(target,value,selection.start,selection.end,next.text,next.caret).then((applied:boolean)=>{if(!applied){pending.current=undefined;accepted.current=undefined;}}).catch(()=>{pending.current=undefined;accepted.current=undefined;});
@@ -49,14 +57,16 @@ export function WeightedPromptInput({value='',model,...props}:Omit<TextInputProp
       }
     }});
     return()=>completion.hide(owner);
-  },[value,selection,focused,model,props.editable,completion,owner]);
+  },[value,selection,focused,model,props.editable,completion,owner,macros]);
   return <TextInput {...props} ref={input} multiline underlineColorAndroid="transparent" selection={replacement??props.selection}
     onFocus={event=>{setFocused(true);props.onFocus?.(event);}} onBlur={event=>{setFocused(false);completion?.hide(owner);props.onBlur?.(event);}}
     onChangeText={text=>{if(pending.current?.text!==text){pending.current=undefined;accepted.current=undefined;setReplacement(undefined);}props.onChangeText?.(text);}}
     onSelectionChange={event=>{
       const next=event.nativeEvent.selection,expected=pending.current;
       if(expected){if(next.start!==expected.caret||next.end!==expected.caret)return;pending.current=undefined;}
-      setReplacement(undefined);setSelection(next);props.onSelectionChange?.(event);
+      setReplacement(undefined);
+      setSelection(old=>old.start===next.start&&old.end===next.end?old:next);
+      props.onSelectionChange?.(event);
     }}>
     <Text>{runs.map((run,index)=><Text key={index} style={{backgroundColor:promptWeightColor(run.weight)}}>{run.text}</Text>)}</Text>
   </TextInput>;

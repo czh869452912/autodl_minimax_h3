@@ -287,17 +287,17 @@ test('background autosave keeps prompt editable and preserves typing that arrive
   }finally{act(()=>tree?.unmount());}
 });
 
-test('reference modes retain incomplete editing but refuse to prepare a request without a source',async()=>{
+test('viewing reference options never enables image mode without a confirmed source',async()=>{
   let tree!:ReturnType<typeof create>;
   try{
     await act(async()=>{tree=create(<ImageDraftScreen id="d" />);});
     act(()=>button(tree,'展开画面编辑').props.onPress());
     act(()=>button(tree,'参考图').props.onPress());
-    act(()=>button(tree,'局部重绘').props.onPress());
-    expect(JSON.stringify(tree.toJSON())).toContain('尚未选择底图');
+    expect(button(tree,'局部重绘')).toBeUndefined();
+    expect(button(tree,'从素材选择底图')).toBeTruthy();
     act(()=>button(tree,'关闭画面编辑').props.onPress());
     await act(async()=>jest.advanceTimersByTime(650));
-    expect(JSON.parse(mockDraft.input_json).action).toBe('infill');
+    expect(JSON.parse(mockDraft.input_json).action).toBe('generate');
     expect(mockPrepare).not.toHaveBeenCalled();
   }finally{act(()=>tree?.unmount());}
 });
@@ -333,5 +333,17 @@ test('reuse exposes only a temporary toolbar undo and expires without reverting 
   await act(async()=>jest.advanceTimersByTime(10_000));
   expect(button(tree,'撤销修改')).toBeUndefined();
   expect(JSON.parse(mockDraft.input_json).prompt).toBe('new landscape');
+ }finally{act(()=>tree?.unmount());}
+});
+
+test('legacy empty source routes straight to repair without submitting',async()=>{
+ mockDraft.input_json=JSON.stringify({...defaultNovelAiDraft,prompt:'stars',action:'infill',sourceVersionId:null});
+ let tree!:ReturnType<typeof create>;
+ try{
+  await act(async()=>{tree=create(<ImageDraftScreen id="d"/>);});
+  await act(async()=>button(tree,'选择底图').props.onPress());
+  expect(button(tree,'从素材选择底图')).toBeDefined();
+  expect(mockPrepare).not.toHaveBeenCalled();
+  expect(JSON.stringify(tree.toJSON())).not.toContain('底图或蒙版原件待恢复');
  }finally{act(()=>tree?.unmount());}
 });

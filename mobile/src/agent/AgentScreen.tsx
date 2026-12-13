@@ -483,7 +483,7 @@ function StatusView({
         {message ?? '正在加载 Prompt 助手…'}
       </Text>
       {!loading ? (
-        <View style={{gap:12}}><Text style={styles.statusHint}>连接模型后可发送消息与使用助手工具；本地历史仍可只读查看。</Text><ListAction label="连接助手模型" icon="settings" onPress={()=>router.navigate({pathname:'/settings-panel',params:{section:'assistant'}})}/><ListAction label="查看本地对话" secondary onPress={()=>setHistoryOpen(true)}/></View>
+        <View style={{gap:12}}><Text style={styles.statusHint}>连接模型后，可以写图片提示词、设计运镜或把故事拆成分镜。未连接时仍可查看本地对话。</Text><ListAction label="连接助手模型" icon="settings" onPress={()=>router.navigate({pathname:'/settings-panel',params:{section:'assistant'}})}/><ListAction label="查看本地对话" secondary onPress={()=>setHistoryOpen(true)}/></View>
       ) : null}
       {historyOpen?<LocalHistoryBrowser projectId={projectId} onClose={()=>setHistoryOpen(false)}/>:null}
     </View>

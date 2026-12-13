@@ -1,3 +1,6 @@
+import {ScrollView as Rail} from 'react-native';
+import {DenseToolControls} from '../ui/WorkspaceDensity';
+import {AppIcon} from '../ui/icons';
 import { RecordRow } from '../ui/RecordRow';
 import {VideoCostHint} from './VideoCostHint';
 import {AutodlWalletPanel} from './AutodlWalletPanel';
@@ -46,6 +49,8 @@ export function VideoDraftScreen({id,embedded=false}:{id:string;embedded?:boolea
 
 
 function VideoCanvas({initialId,embedded}:{initialId:string;embedded:boolean}){
+  const [panel,setPanel]=useState<'prompt'|'media'|'settings'>();
+  const [selected,setSelected]=useState<string>();
   const [workflowDetail,setWorkflowDetail]=useState<string>();
   const keyboardVisible=useKeyboardVisible();
   const [bodyHeight,setBodyHeight]=useState(600);
@@ -67,7 +72,7 @@ function VideoCanvas({initialId,embedded}:{initialId:string;embedded:boolean}){
     return()=>{active=false;};
   },[]));
   const editable=Boolean(draft&&input&&entry&&!stale&&!entry.reason&&!busy);
-  const closePanel=useCallback(()=>{if(picking){setPicking(undefined);return true;}if(preview){setPreview(undefined);return true;}if(assist){if(Keyboard.isVisible())Keyboard.dismiss();else setAssist(false);return true;}if(sheet){Keyboard.dismiss();setSheet(undefined);return true;}if(view==='result'){setView('create');return true;}return false;},[picking,preview,assist,sheet,view]);
+  const closePanel=useCallback(()=>{if(picking){setPicking(undefined);return true;}if(preview){setPreview(undefined);return true;}if(assist){if(Keyboard.isVisible())Keyboard.dismiss();else setAssist(false);return true;}if(sheet){Keyboard.dismiss();setSheet(undefined);return true;}if(panel){Keyboard.dismiss();setPanel(undefined);return true;}if(view==='result'){setView('create');return true;}return false;},[picking,preview,assist,sheet,view,panel]);
   useFocusEffect(useCallback(()=>{const sub=BackHandler.addEventListener('hardwareBackPress',closePanel);return()=>sub.remove();},[closePanel]));
   usePreventRemove(dirty||busy||saving||Boolean(sheet),({data})=>{if(closePanel())return;if(lock.current||switchLock.current){Alert.alert('操作进行中','请等待保存或切换完成。');return;}Alert.alert('修改尚未保存','是否放弃本次未保存修改？',[{text:'继续编辑',style:'cancel'},{text:'放弃并离开',style:'destructive',onPress:()=>navigation.dispatch(data.action)}]);});
   const adopt=useCallback((row:CreativeDraft)=>{setId(row.id);setDraft(row);void rememberWorkbenchDraft(row).catch(()=>undefined);},[]);
@@ -160,8 +165,8 @@ function VideoCanvas({initialId,embedded}:{initialId:string;embedded:boolean}){
       await assertCurrent();const request=await persistVideoWorkbenchInput(draft,snapshot,adopt);requestId=request.id;
       const prepared=await prepareCreativeVideo(request.id);await confirmCreativeVideo(prepared);
       const row=await creativeService().draft(request.id);if(!row)throw new Error('任务已提交，请在任务中心核查');
-      adopt(row);setResultDraft(row);setBaseline(JSON.stringify(snapshot));setStatus('QUEUED');setView('result');setSheet(undefined);
-    }catch(e){setError(creativeError(e,'提交失败'));if(requestId)try{const row=await creativeService().draft(requestId);if(row?.state==='SUBMITTED'){adopt(row);setResultDraft(row);setStatus('UNKNOWN');setView('result');}}catch{/* Keep the original request for recovery. */}}finally{lock.current=false;setBusy(false);}
+      adopt(row);setResultDraft(row);setBaseline(JSON.stringify(snapshot));setStatus('QUEUED');setPanel(undefined);Keyboard.dismiss();setView('result');setSheet(undefined);
+    }catch(e){setError(creativeError(e,'提交失败'));if(requestId)try{const row=await creativeService().draft(requestId);if(row?.state==='SUBMITTED'){adopt(row);setResultDraft(row);setStatus('UNKNOWN');setPanel(undefined);Keyboard.dismiss();setView('result');}}catch{/* Keep the original request for recovery. */}}finally{lock.current=false;setBusy(false);}
   };
   const writeReferences=async(kind:'image'|'audio',versionIds:string[])=>{
     if(!draft||!latest.current||!definition)throw new Error('工作区未就绪');
@@ -215,7 +220,7 @@ function VideoCanvas({initialId,embedded}:{initialId:string;embedded:boolean}){
     if(!definition)return null;
     const rows=references.filter(ref=>(ref.slot==='audio')===(kind==='audio')),rules=mediaConstraints(definition,kind==='image'?'images':'audios'),label=kind==='image'?'参考图':'参考音频';
     if(!rules.maximum&&!rows.length)return null;
-    return <VideoReferenceCards active={view==='create'&&!assist&&!sheet&&!picking} kind={kind} rows={rows} minimum={rules.minimum??0} maximum={rules.maximum??0} editable={editable&&!saving} onPreview={setPreview} onReplace={ids=>void replaceReferences(kind,ids).catch(()=>undefined)} onAdd={()=>Alert.alert(`添加${label}`,'选择来源',[
+    return <VideoReferenceCards active={panel==='media'&&view==='create'&&!assist&&!sheet&&!picking} kind={kind} rows={rows} minimum={rules.minimum??0} maximum={rules.maximum??0} editable={editable&&!saving} onPreview={setPreview} onReplace={ids=>void replaceReferences(kind,ids).catch(()=>undefined)} onAdd={()=>Alert.alert(`添加${label}`,'选择来源',[
       ...(kind==='image'?[{text:'从相册选择',onPress:()=>void importReference(kind,'gallery')}]:[]),
       {text:'从文件选择',onPress:()=>void importReference(kind,'files')},
       {text:'从素材库选择',onPress:()=>setPicking(kind)},
@@ -224,32 +229,90 @@ function VideoCanvas({initialId,embedded}:{initialId:string;embedded:boolean}){
     ],{cancelable:true})}/>;
   };
   const hasResults=Boolean(resultDraft?.job_id),displayResult=view==='result'&&hasResults;
+  const frames=references.filter(r=>r.slot!=='audio');
+  const frame=frames.find(r=>r.version_id===selected)??frames[0];
+  const frameUri=frame?.state==='AVAILABLE'&&frame.relative_path?FileSystem.documentDirectory+frame.relative_path:undefined;
+  const mediaEnabled=definition&&(['images','audios'] as const).some(key=>mediaConstraints(definition,key).maximum);
+  const tabs=[...(props[promptField]?[{id:'prompt',label:'提示词'} as const]:[]),...(mediaEnabled?[{id:'media',label:'参考素材'} as const]:[]),{id:'settings',label:'参数'} as const];
+  const current=tabs.find(t=>t.id===panel)??tabs[0];
+  const showPanel=(id:typeof panel)=>{Keyboard.dismiss();setPanel(id);};
+  const generateLabel=busy?'处理中…':saving?'保存中…':conflict?'请载入最新草稿':stale?'请对齐工作流':!entry||entry.reason?'请选择工作流':ready.kind==='description'?'请填提示词':!ready.canSubmit?ready.label:props[durationField]?`生成 ${String(duration??'')} 秒视频`:'生成视频';
   return <SafeAreaView edges={embedded?[]:['top','bottom','left','right']} style={s.screen}><KeyboardSurface style={{flex:1}}>
     {!embedded?<View style={v.header}><IconAction label="返回" icon="arrow_back" disabled={busy||saving} onPress={()=>{if(!closePanel())router.canGoBack()?router.back():router.replace('/(tabs)/create');}}/><Text style={[v.label,{flex:1}]}>视频创作</Text><IconAction label="创作账号" icon="key" onPress={()=>openSheet('account')}/></View>:null}
     <WorkbenchScope draft={draft}/>
-    {hasResults?<View style={{flexDirection:'row',paddingHorizontal:12,gap:16}}>{(['create','result'] as const).map(tab=><Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab==='create'?(pending?'准备下一次':'创作'):'生成记录'} accessibilityState={{selected:view===tab}} onPress={()=>setView(tab)} style={[v.tab,view===tab&&{borderBottomColor:COLORS.primary}]}><Text style={[v.caption,view===tab&&{color:COLORS.primary,fontWeight:'600'}]}>{tab==='create'?(pending?'准备下一次':'创作'):'生成记录'}</Text></Pressable>)}</View>:null}
+    {displayResult?<View style={{flexDirection:'row',paddingHorizontal:12,gap:16}}>{(['create','result'] as const).map(tab=><Pressable key={tab} accessibilityRole="tab" accessibilityLabel={tab==='create'?(pending?'准备下一次':'调整后再生成'):'生成记录'} accessibilityState={{selected:view===tab}} onPress={()=>{setView(tab);if(tab==='create')setPanel(tabs[0].id);}} style={[v.tab,view===tab&&{borderBottomColor:COLORS.primary}]}><Text style={[v.caption,view===tab&&{color:COLORS.primary,fontWeight:'600'}]}>{tab==='create'?(pending?'准备下一次':'调整后再生成'):'生成记录'}</Text></Pressable>)}</View>:null}
     {conflict?<View style={v.notice}><Text style={s.error}>草稿已在其他入口更新，本页输入已保留。</Text><TextAction label="载入最新草稿" disabled={busy||saving} onPress={()=>Alert.alert('载入最新草稿','这会放弃本页尚未保存的修改。',[{text:'保留本页',style:'cancel'},{text:'载入最新',onPress:()=>void reload().catch(e=>setError(creativeError(e)))}])}/></View>:null}
     {error || workflowError?<View style={v.notice}><Text accessibilityRole="alert" style={s.error}>{error || workflowError}</Text><TextAction label={dirty?'重试保存输入':'重新读取工作区'} disabled={busy||saving} onPress={()=>void (dirty?save():reload()).catch(e=>setError(creativeError(e)))}/></View>:null}
-    <View style={{flex:1,minHeight:0}} onLayout={e=>setBodyHeight(e.nativeEvent.layout.height)}><View style={{flex:1,display:displayResult?'none':'flex'}}><ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="none" contentContainerStyle={v.content}>
-      <View style={s.row}><Text style={v.caption}>工作流</Text><View style={{flexShrink:1}}><TextAction label={definition?`${h3?'MiniMax H3':definition.metadata.title} · ${entries.filter(item=>!item.reason).length>1?'切换':'详情'}`:'选择视频工作流'} disabled={busy||saving} onPress={()=>openSheet('workflow')}/></View></View>
+    <View style={{flex:1,minHeight:0}} onLayout={e=>setBodyHeight(e.nativeEvent.layout.height)}>
+    <DenseToolControls.Provider value>
+    <View style={{flex:1,display:displayResult?'none':'flex'}}>
+    {!keyboardVisible?<>
+      <View style={[s.row,{paddingHorizontal:10}]}><View style={{flexShrink:1}}><TextAction label={definition?`${h3?'MiniMax H3':definition.metadata.title} · ${entries.filter(item=>!item.reason).length>1?'切换':'详情'}`:'选择视频工作流'} disabled={busy||saving} onPress={()=>openSheet('workflow')}/></View><Text numberOfLines={1} style={v.caption}>{accountReady?resolution:'AutoDL 未连接'}</Text></View>
       <AutodlWalletPanel summary/>
+    </>:null}
       {stale?<View style={{gap:4}}><Text style={s.error}>工作流版本已变化，原输入已保留。对齐后可继续生成。</Text><TextAction label="对齐当前工作流版本" disabled={busy||saving} onPress={()=>{const current=entries.find(item=>item.record.workflowId===draft?.workflow_id);if(current)void switchWorkflow(current);}}/></View>:null}
-
-      {!accountReady?<TextAction label="连接 AutoDL 创作账号" onPress={()=>openSheet('account')}/>:null}
       {notice?<View><Text accessibilityLiveRegion="polite" style={v.caption}>{notice}</Text>{undoDraft?<TextAction label="撤销工作流切换" disabled={busy||saving} onPress={()=>{const rowId=undoDraft;void creativeService().draft(rowId).then(row=>{const target=entries.find(item=>item.record.workflowId===row?.workflow_id);if(target)void switchWorkflow(target,rowId);});}}/>:null}</View>:null}
       {status==='UNKNOWN'&&pending&&resultDraft?.job_id?<TextAction label="核查与继续创作" onPress={()=>router.push({pathname:'/creative-task/[id]',params:{id:resultDraft.job_id!,returnToWorkbench:'1'}})}/>:null}
       {pending?<Text accessibilityLiveRegion="polite" style={v.caption}>本次{status==='UNKNOWN'?'结果待核查':'正在生成'} · 下面的修改用于下一次创作</Text>:null}
-      {mediaGroup('image')}{mediaGroup('audio')}
+    <View style={{flex:1,minHeight:0,paddingBottom:60}}>
+      <Pressable testID="video-canvas" accessibilityRole="button" accessibilityLabel={frameUri?'全屏查看所选参考图':'编辑视频素材与描述'}
+        onPress={()=>frameUri?setPreview(frameUri):showPanel(mediaEnabled?'media':tabs[0].id)}
+        style={{flex:1,minHeight:0,marginHorizontal:10,alignItems:'center',justifyContent:'center',backgroundColor:COLORS.surfaceRaised,overflow:'hidden',borderRadius:12}}>
+        {frameUri?<Image source={{uri:frameUri}} resizeMode="contain" style={StyleSheet.absoluteFill}/>:<View style={{alignItems:'center',gap:8,padding:16}}>
+          <AppIcon name={mediaEnabled?'add_photo_alternate':'movie_filter'} size={32} color={COLORS.primary}/>
+          <Text style={v.label}>{frame?'参考图待恢复':mediaEnabled?'添加参考素材':'描述镜头'}</Text>
+          <Text style={v.caption}>{prompt?'点击下方提示词继续编辑':'在下方描述动作与运镜'}</Text>
+        </View>}
+      </Pressable>
+      {mediaEnabled?<View style={v.rail}>
+        <Rail horizontal style={{flex:1}} showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6,alignItems:'center'}}>
+          {frames.map((r,i)=><Pressable key={r.version_id} accessibilityRole="button" accessibilityLabel={`查看画面 ${i+1}`} accessibilityState={{selected:r===frame}} onPress={()=>setSelected(r.version_id)} style={[v.frame,r===frame&&{borderColor:COLORS.primary}]}>
+            {r.state==='AVAILABLE'&&r.relative_path?<Image source={{uri:FileSystem.documentDirectory+r.relative_path}} style={{width:'100%',height:'100%'}}/>:<AppIcon name="image"/>}
+          </Pressable>)}
+          {references.filter(r=>r.slot==='audio').map((r,i)=><Pressable key={r.version_id} accessibilityRole="button" accessibilityLabel={`查看音频 ${i+1}`} onPress={()=>showPanel('media')} style={v.frame}><AppIcon name="library_music" size={19}/></Pressable>)}
+        </Rail>
+        <TextAction label={references.length?`素材 · ${references.length}`:'添加素材'} icon="add" onPress={()=>showPanel('media')}/>
+      </View>:null}
+    </View>
+    <ImageEditorDrawer halfRatio={current.id==='media'?0.58:0.46} expanded={!!panel} fill={keyboardVisible} height={bodyHeight} onExpand={()=>setPanel(tabs[0].id)} onCollapse={()=>showPanel(undefined)}
+      summary={<Pressable accessibilityRole="button" accessibilityLabel="编辑视频提示词" onPress={()=>setPanel(tabs[0].id)} style={v.summary}>
+        <Text numberOfLines={1} style={{flex:1,fontSize:13,color:prompt?COLORS.text:COLORS.textMuted}}>{prompt||'描述动作、运镜与声音…'}</Text>
+        <AppIcon name="expand_less" size={18}/>
+      </Pressable>}>
+      <View style={v.tabs}>{tabs.map(t=><Pressable key={t.id} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{selected:t.id===current.id}} onPress={()=>showPanel(t.id)} style={[v.tab,t.id===current.id&&{borderBottomColor:COLORS.primary}]}><Text style={{fontSize:13,fontWeight:'600',color:t.id===current.id?COLORS.primary:COLORS.textMuted}}>{t.label}</Text></Pressable>)}<IconAction icon="close" label="收起视频编辑" onPress={()=>showPanel(undefined)}/></View>
+      <ScrollView key={current.id} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" contentContainerStyle={v.content}>
+        {current.id==='prompt'?<>
       {props[promptField]?<View style={{gap:6}}><View style={s.row}><Text style={v.label}>动作与运镜</Text><TextAction label="帮我写提示词" disabled={!editable} onPress={()=>{Keyboard.dismiss();setSheet(undefined);setPicking(undefined);setAssist(true);}}/></View><TextInput accessibilityLabel="视频镜头提示词" placeholder="描述主体的动作、镜头如何运动，以及希望保留的细节…" placeholderTextColor={COLORS.textMuted} value={prompt} onChangeText={value=>update(promptField,value)} editable={editable} multiline style={[s.input,v.prompt]}/></View>:null}
-      {h3?<View style={v.quick}><SegmentedChoices label="视频方向" options={[{id:'横',label:'横屏'},{id:'竖',label:'竖屏'}]} value={resolution.slice(-1)} disabled={!editable} onChange={value=>{const next=resolution.slice(0,-1)+value;if(props[resolutionField]?.enum?.includes(next))update(resolutionField,next);}}/><SegmentedChoices label="视频清晰度" options={[{id:'480p',label:'480p'},{id:'768p',label:'768p'}]} value={resolution.slice(0,-1)} disabled={!editable} onChange={value=>{const next=value+resolution.slice(-1);if(props[resolutionField]?.enum?.includes(next))update(resolutionField,next);}}/><Pressable accessibilityRole="button" accessibilityLabel="选择视频时长" onPress={()=>{setCustomDuration(![5,10,15].includes(Number(duration)));openSheet('duration');}} disabled={!editable} style={v.chip}><Text style={v.chipText}>{String(duration)} 秒⌄</Text></Pressable>{settingsFields.length?<TextAction label="更多设置" onPress={()=>openSheet('settings')}/>:null}</View>:<>{quickDefinition&&quickFields.length?<WorkflowForm compact definition={quickDefinition} value={input?.values??{}} disabled={!editable} onChange={changeValues}/>:null}{settingsFields.length?<TextAction label="更多设置" onPress={()=>openSheet('settings')}/>:null}</>}
       {undo?<View style={s.row}><Text style={v.caption}>已应用助手建议</Text><TextAction label="撤销提示词修改" onPress={()=>{setInput(undo);setUndo(undefined);}}/></View>:null}
-    </ScrollView></View>
-    {resultDraft?<View style={{flex:displayResult?1:0,display:displayResult?'flex':'none'}}><VideoGenerationHistory onEdit={()=>setView('create')} draft={resultDraft} visible={displayResult} disabled={busy||saving} onLatestStatus={setStatus}/></View>:null}
+        </>:current.id==='media'?<>
+      {mediaGroup('image')}{mediaGroup('audio')}
+        </>:<>
+      {h3?<View style={v.quick}><SegmentedChoices label="视频方向" options={[{id:'横',label:'横屏'},{id:'竖',label:'竖屏'}]} value={resolution.slice(-1)} disabled={!editable} onChange={value=>{const next=resolution.slice(0,-1)+value;if(props[resolutionField]?.enum?.includes(next))update(resolutionField,next);}}/><SegmentedChoices label="视频清晰度" options={[{id:'480p',label:'480p'},{id:'768p',label:'768p'}]} value={resolution.slice(0,-1)} disabled={!editable} onChange={value=>{const next=value+resolution.slice(-1);if(props[resolutionField]?.enum?.includes(next))update(resolutionField,next);}}/><Pressable accessibilityRole="button" accessibilityLabel="选择视频时长" onPress={()=>{setCustomDuration(![5,10,15].includes(Number(duration)));openSheet('duration');}} disabled={!editable} style={v.chip}><Text style={v.chipText}>{String(duration)} 秒⌄</Text></Pressable>{settingsFields.length?<TextAction label="更多设置" onPress={()=>openSheet('settings')}/>:null}</View>:<>{quickDefinition&&quickFields.length?<WorkflowForm compact definition={quickDefinition} value={input?.values??{}} disabled={!editable} onChange={changeValues}/>:null}{settingsFields.length?<TextAction label="更多设置" onPress={()=>openSheet('settings')}/>:null}</>}
+        </>}
+      </ScrollView>
+    </ImageEditorDrawer>
+    </View>
+    </DenseToolControls.Provider>
+    {resultDraft?<View style={{flex:displayResult?1:0,display:displayResult?'flex':'none'}}><VideoGenerationHistory onEdit={()=>{setView('create');setPanel(tabs[0].id);}} draft={resultDraft} visible={displayResult} disabled={busy||saving} onLatestStatus={setStatus}/></View>:null}
     {assist&&input?<ImageEditorDrawer expanded fill height={bodyHeight} summary={null} onExpand={()=>{}} onCollapse={()=>{Keyboard.dismiss();setAssist(false);}}><PromptAssistSheet sessionId={`video:${initialId}`} workspaceId={`video:${input.sessionId}:${definition?.id??draft?.workflow_id}`} disabled={!editable} workflow={definition?.id} workflowTitle={definition?.metadata.title} prompt={prompt} kind="video" onApply={value=>{setUndo(input);update(promptField,value);}} onClose={()=>{Keyboard.dismiss();setAssist(false);}}/></ImageEditorDrawer>:null}
     </View>
-    <View style={[v.footer,assist||displayResult?{display:'none'}:undefined]}>{displayResult?<Pressable accessibilityRole="button" accessibilityLabel={pending?'准备下一次':'调整后再生成'} onPress={()=>setView('create')} style={v.primary}><Text style={v.primaryText}>{pending?'准备下一次':'调整后再生成'}</Text></Pressable>:<View testID="video-generate-row" style={{flexDirection:'row',alignItems:'stretch',backgroundColor:COLORS.primary,borderRadius:6,overflow:'hidden'}}><Pressable accessibilityRole="button" accessibilityLabel="生成视频" disabled={!editable||!ready.canSubmit||saving||conflict} onPress={()=>void submit()} style={[v.primary,{flex:1,minWidth:0,paddingHorizontal:8},(!editable||busy||saving||conflict||!accountReady||requiredPrompt&&!prompt.trim())&&{opacity:.5}]}><Text style={v.primaryText}>{busy?'处理中…':props[durationField]?`生成 ${String(duration??'')} 秒视频`:'生成视频'}</Text></Pressable>{h3?<VideoCostHint inline enabled resolution={resolution} duration={duration}/>:null}</View>}
-      <Text accessibilityLiveRegion="polite" style={v.status}>{saving?'正在保存输入…':dirty?'输入待保存':pending?'已提交内容固定 · 下一次输入自动保存':'输入自动保存'}</Text>
-    </View>
+    {!assist&&!displayResult?<DenseToolControls.Provider value><View style={v.footer}>
+      <View style={{flexDirection:'row',alignItems:'center',gap:4}}>
+        <IconAction icon="tune" label="视频生成参数" selected={panel==='settings'} onPress={()=>showPanel(panel==='settings'?undefined:'settings')}/>
+        <View testID="video-generate-row" style={{flex:1,flexDirection:'row',alignItems:'stretch',backgroundColor:ready.canSubmit&&editable?COLORS.primary:COLORS.surfaceRaised,borderRadius:8,overflow:'hidden'}}>
+          {!accountReady&&editable&&!conflict?
+            <Pressable accessibilityRole="button" accessibilityLabel="连接 AutoDL 创作账号" disabled={saving} onPress={()=>openSheet('account')} style={[v.primary,{flex:1}]}>
+              <Text style={v.primaryText}>{saving?'保存中…':'连接账号'}</Text>
+            </Pressable>:
+          <Pressable accessibilityRole="button" accessibilityLabel="生成视频" accessibilityHint={generateLabel} disabled={!editable||!ready.canSubmit||saving||conflict} onPress={()=>void submit()} style={[v.primary,{flex:1,minWidth:0,paddingHorizontal:6,backgroundColor:'transparent'}]}>
+            <Text style={[v.primaryText,{textAlign:'center'},(!editable||!ready.canSubmit)&&{color:COLORS.textMuted}]}>{generateLabel}</Text>
+          </Pressable>}
+          {h3?<VideoCostHint inline enabled resolution={resolution} duration={duration}/>:null}
+        </View>
+        <IconAction icon="history" label="视频生成记录" disabled={!hasResults} onPress={()=>{showPanel(undefined);setView('result');}}/>
+      </View>
+      {dirty||pending||saving?<Text accessibilityLiveRegion="polite" style={v.status}>{saving?'正在保存输入…':dirty?'输入待保存':'已提交内容固定 · 下一次输入自动保存'}</Text>:null}
+    </View></DenseToolControls.Provider>:null}
     {sheet==='workflow'&&focused?<ParameterSheet title="视频工作流" description="选择已接入的视频能力" onClose={()=>setSheet(undefined)}>{entries.map(item=><View key={item.record.workflowId}><RecordRow title={item.definition.metadata.title} detail={item.reason || `${mediaConstraints(item.definition,'images').maximum?`参考图 ≤ ${mediaConstraints(item.definition,'images').maximum} 张`:'无需图片'}${mediaConstraints(item.definition,'audios').maximum?` · 音频 ≤ ${mediaConstraints(item.definition,'audios').maximum} 段`:''}`} selected={item.record.workflowId===draft?.workflow_id} disabled={Boolean(item.reason)||busy||saving} onPress={()=>{if(item.record.workflowId===draft?.workflow_id)setSheet(undefined);else void switchWorkflow(item);}} trailing={<IconAction label={`工作流详情：${item.definition.metadata.title}`} icon={workflowDetail===item.record.workflowId?'expand_less':'info'} onPress={()=>setWorkflowDetail(workflowDetail===item.record.workflowId?undefined:item.record.workflowId)}/>}/>{workflowDetail===item.record.workflowId?<Text style={[v.caption,{padding:8}]}>{item.definition.metadata.description || '视频生成'} · v{item.record.version}</Text>:null}</View>)}{!entries.length?<Text style={v.caption}>没有已安装的视频工作流</Text>:null}<TextAction label="管理与同步工作流" onPress={()=>{router.push({pathname:'/settings-panel',params:{section:'workflows',requestId:createId(),surface:'video-workflow'}});}}/></ParameterSheet>:null}
     {(sheet==='orientation'||sheet==='quality')&&input?<ParameterSheet title={sheet==='orientation'?'画面方向':'清晰度'} onClose={()=>setSheet(undefined)}><SegmentedChoices label={sheet==='orientation'?'视频方向':'视频清晰度'} options={sheet==='orientation'?[{id:'横',label:'横屏'},{id:'竖',label:'竖屏'}]:[{id:'480p',label:'480p'},{id:'768p',label:'768p'}]} value={sheet==='orientation'?resolution.slice(-1):resolution.slice(0,-1)} disabled={!editable} onChange={value=>{const next=sheet==='orientation'?`${resolution.slice(0,-1)}${value}`:`${value}${resolution.slice(-1)}`;if(props[resolutionField]?.enum?.includes(next)){update(resolutionField,next);setSheet(undefined);}}}/></ParameterSheet>:null}
     {sheet==='duration'?<ParameterSheet title="视频时长" onClose={()=>setSheet(undefined)}><SegmentedChoices label="常用视频时长" options={[{id:'5',label:'5 秒'},{id:'10',label:'10 秒'},{id:'15',label:'15 秒'},{id:'custom',label:'自定义'}]} value={customDuration?'custom':String(duration)} disabled={!editable} onChange={value=>{setCustomDuration(value==='custom');if(value!=='custom'){update(durationField,Number(value));setSheet(undefined);}}}/>{customDuration?<><Text style={v.caption}>1–15 秒</Text><NovelAiNumberField label="视频时长" value={Number(duration)} editable={editable} onChange={value=>{if(value!==null)update(durationField,value);}}/></>:null}</ParameterSheet>:null}
@@ -260,6 +323,10 @@ function VideoCanvas({initialId,embedded}:{initialId:string;embedded:boolean}){
   </KeyboardSurface></SafeAreaView>;
 }
 const v=StyleSheet.create({
+  rail:{flexDirection:'row',paddingHorizontal:10,alignItems:'center',gap:6,paddingVertical:6},
+  frame:{width:44,height:44,borderWidth:2,borderColor:COLORS.border,borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center'},
+  summary:{flexDirection:'row',paddingHorizontal:10,alignItems:'center',gap:8,backgroundColor:COLORS.background,borderRadius:10,minHeight:40},
+  tabs:{flexDirection:'row',alignItems:'center',justifyContent:'space-around',borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:COLORS.border},
   header:{flexDirection:'row',alignItems:'center',paddingHorizontal:6,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:COLORS.border},content:{padding:12,gap:10,paddingBottom:24,maxWidth:760,width:'100%',alignSelf:'center'},
   label:{fontSize:14,fontWeight:'600',color:COLORS.text},caption:{fontSize:12,lineHeight:18,color:COLORS.textMuted},notice:{paddingHorizontal:12,paddingVertical:6,gap:4},prompt:{minHeight:132,textAlignVertical:'top',fontSize:15,lineHeight:23,padding:12},
   quick:{flexDirection:'row',flexWrap:'wrap',gap:8,alignItems:'center'},chip:{paddingHorizontal:12,minHeight:40,justifyContent:'center',borderWidth:1,borderColor:COLORS.border,borderRadius:6,backgroundColor:COLORS.surface},chipText:{fontSize:13,color:COLORS.text},

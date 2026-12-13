@@ -6,7 +6,7 @@ import { addAutoText, negativePrefix, NEGATIVE_PRESETS, presetHint, QUALITY_PRES
 import { enhanceRequestSize, enhanceScales } from './novelAiEnhancement';
 import { isImageBase64 } from '../media/base64';
 
-export const NOVELAI_CAPABILITIES_VERSION = '2026-10-24-v5-full-enhance-3';
+export const NOVELAI_CAPABILITIES_VERSION = '2026-12-13-v5-precise-1';
 export const NOVELAI_MODELS = ['nai-diffusion-5-full', 'nai-diffusion-5-curated', 'nai-diffusion-4-5-full', 'nai-diffusion-4-5-curated'] as const;
 export const NOVELAI_SAMPLERS = ['k_euler_ancestral', 'k_euler', 'k_dpmpp_2s_ancestral', 'k_dpmpp_2m_sde', 'k_dpmpp_2m', 'k_dpmpp_sde'] as const;
 export const samplerNames = ['Euler Ancestral', 'Euler', 'DPM++ 2S Ancestral', 'DPM++ 2M SDE', 'DPM++ 2M', 'DPM++ SDE'];
@@ -16,6 +16,11 @@ const text = z.string().max(10000);
 const versionId = z.string().min(1).max(200).nullable().default(null);
 const point = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict();
 const dimension = z.number().int().min(64).max(49152).multipleOf(64);
+const preciseList=z.array(z.object({
+    versionId:z.string().min(1).max(200),
+    type:z.enum(['character','style','character&style','costume']),
+    sameOutfit:z.boolean(), strength:z.number().min(0).max(5),
+  }).strict());
 export const novelAiDraftInput = z.object({
   schemaVersion: z.literal(1).default(1), model: z.enum(NOVELAI_MODELS), prompt: text, negative: text,
   width: dimension, height: dimension, steps: z.number().int().min(1).max(50), guidance: z.number().min(0).max(10),
@@ -30,6 +35,8 @@ export const novelAiDraftInput = z.object({
   autoText: z.boolean().default(true), action: z.enum(['generate', 'img2img', 'infill']).default('generate'),
   enhance: z.boolean().default(false),
   enhancement: z.object({ scale: z.enum(['1', '1.5', '2', 'max']), sourceWidth: z.number().int().min(64).max(49152), sourceHeight: z.number().int().min(64).max(49152) }).strict().nullable().default(null),
+  preciseReferences:preciseList.optional(),
+  pausedReferences:preciseList.optional(),
   sourceVersionId: versionId, maskVersionId: versionId,
   maskStrokes: z.array(z.object({ radius: z.number().min(0.005).max(0.25), points: z.array(point).min(1).max(2048) }).strict()).max(100).default([]),
   strength: z.number().min(0).max(1).default(0.7), noise: z.number().min(0).max(1).default(0),
@@ -59,10 +66,23 @@ export type NovelAiCharacter = NovelAiDraftInput['characters'][number];
 export const defaultNovelAiDraft: NovelAiDraftInput = novelAiDraftInput.parse({ schemaVersion: 1, model: 'nai-diffusion-5-full', prompt: '', negative: '', width: 832, height: 1216, steps: 23, guidance: 7, rescale: 0, seed: null, sampler: 'k_euler_ancestral', noiseSchedule: 'karras', characters: [], useCoordinates: false, qualityPreset: 'standard', negativePreset: 'heavy' });
 export const isNovelAiMedium = (input: Pick<NovelAiDraftInput, 'model' | 'effort'>) => input.model === 'nai-diffusion-5-full' && input.effort === 'medium';
 export const novelAiModelName = (model: string) => model.replace('nai-diffusion-', 'V').replace('4-5', '4.5').replace('-curated', ' Curated').replace('-full', ' Full');
-export const novelAiSourceIds = (input: NovelAiDraftInput) => input.action === 'generate' ? [] : [...new Set([input.sourceVersionId, ...(input.action === 'infill' ? [input.maskVersionId] : [])].filter((id): id is string => Boolean(id)))];
+export type PreciseReference=NonNullable<NovelAiDraftInput['preciseReferences']>[number];
+export function referenceConflict(input:NovelAiDraftInput){
+  if (!input.preciseReferences?.length) return;
+  if (!input.model.startsWith('nai-diffusion-5')) return '精确参考请切换到 V5 或移除参考图';
+  if (input.action==='infill'||input.enhance||input.enhancement) return '重绘和增强无法使用精确参考，请移除参考图或切换生成方式';
+}
+export function novelAiSourceIds(input:NovelAiDraftInput){
+  const base=input.action==='generate'?[]:[input.sourceVersionId,...(input.action==='infill'?[input.maskVersionId]:[])];
+  return [...new Set([...base.filter((id):id is string=>!!id),...(input.preciseReferences??[]).map(r=>r.versionId),...(input.pausedReferences??[]).map(r=>r.versionId)])];
+}
 
-export function prepareNovelAiRequest(value: unknown, random = Math.random, media?: { image: string; mask?: string }) {
+export function prepareNovelAiRequest(value: unknown, random = Math.random, media?: { image?: string; mask?: string; precise?:string[] }) {
   const draft = novelAiDraftInput.parse(value), v5 = draft.model.startsWith('nai-diffusion-5'), medium = isNovelAiMedium(draft);
+  const conflict=referenceConflict(draft);
+  if(conflict)throw new Error(conflict);
+  const refs=draft.preciseReferences??[];
+  if(refs.length && (media?.precise?.length!==refs.length||refs.some((_,i)=>!media.precise?.[i])))throw new Error('精确参考图未准备好');
   const resolve=(text:string)=>expandPromptChunks(text,draft.chunks);
   const characters = draft.characters.filter(c => c.enabled && c.prompt.trim()).map(c=>({...c,prompt:resolve(c.prompt),negative:resolve(c.negative)}));
   if (!draft.prompt.trim() && !characters.length) throw new Error('请输入图片或角色提示词');
@@ -92,6 +112,16 @@ export function prepareNovelAiRequest(value: unknown, random = Math.random, medi
   let model: string = medium ? 'nai-diffusion-5-full-medium' : draft.model;
   if (draft.action === 'infill') model = `${model}-inpainting`;
   const parameters = {
+    ...(refs.length?{
+      director_reference_images:media!.precise,
+      director_reference_descriptions:refs.map(r=>({
+        caption:{base_caption:r.type==='character'&&r.sameOutfit?'character_mainoutfit':
+          r.type==='character&style'&&!r.sameOutfit?'character&style_anyoutfit':r.type,char_captions:[]},legacy_uc:false
+      })),
+      director_reference_information_extracted:refs.map(()=>1),
+      director_reference_strength_values:refs.map(r=>r.strength),
+      director_reference_secondary_strength_values:refs.map(()=>0),
+    }:{}),
     params_version: 4, width: draft.width, height: draft.height, steps: medium ? 14 : draft.steps, scale: draft.guidance,
     ...(!medium ? { cfg_rescale: draft.rescale } : {}), seed, n_samples: draft.samples, sampler: medium ? 'k_euler_ancestral' : draft.sampler, noise_schedule: draft.noiseSchedule,
     negative_prompt: negative, qualityToggle: false, ucPreset: 3, image_format: 'png',
@@ -104,6 +134,7 @@ export function prepareNovelAiRequest(value: unknown, random = Math.random, medi
     ...(draft.action === 'infill' ? { mask: media!.mask, add_original_image: draft.addOriginalImage, ...(draft.inpaintStrength !== 1 ? { img2img: { strength: draft.inpaintStrength, color_correct: true } } : {}) } : {}),
   };
   const requestJson = JSON.stringify({ input: prompt, model, action: draft.action, parameters });
+  if(refs.length&&Buffer.byteLength(requestJson)>36*1024*1024)throw new Error('请求超过 36 MB，请减少参考图');
   return { snapshot, requestJson, requestHash: CryptoJS.SHA256(requestJson).toString(), capabilitiesVersion: NOVELAI_CAPABILITIES_VERSION };
 }
 

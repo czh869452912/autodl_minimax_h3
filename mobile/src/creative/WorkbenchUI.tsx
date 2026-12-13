@@ -1,3 +1,4 @@
+import {ToastAndroid,Platform as DevicePlatform} from 'react-native';
 import { KeyboardSurface, KeyboardAwareScrollView as ScrollView } from '../ui/KeyboardSurface';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -69,7 +70,7 @@ export function SectionHeading({ title, detail }: { title: string; detail?: stri
 export function IconAction({label,icon,onPress,disabled=false,selected=false}:{label:string;icon:IconName;onPress:()=>void;disabled?:boolean;selected?:boolean}) {
   const compact=useCompactWorkbench(),dense=useDenseToolControls();
   const size=dense?40:48;
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}} disabled={disabled} onPress={onPress} hitSlop={dense?0:5} style={({pressed})=>({width:size,minHeight:size,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:selected?COLORS.primarySoft:pressed?COLORS.surfaceRaised:'transparent',opacity:disabled?0.4:1,transform:[{scale:pressed?0.94:1}]})}><AppIcon name={icon} size={compact?17:19} color={selected?COLORS.primary:COLORS.textMuted} /></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}} disabled={disabled} onPress={onPress} onLongPress={DevicePlatform.OS==='android'?()=>ToastAndroid.show(label,ToastAndroid.SHORT):undefined} hitSlop={dense?3:5} style={({pressed})=>({width:size,minHeight:size,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:selected?COLORS.primarySoft:pressed?COLORS.surfaceRaised:'transparent',opacity:disabled?0.4:1,transform:[{scale:pressed?0.94:1}]})}><AppIcon name={icon} size={compact?17:19} color={selected?COLORS.primary:COLORS.textMuted} /></Pressable>;
 }
 
 export const w = StyleSheet.create({

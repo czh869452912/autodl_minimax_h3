@@ -1,3 +1,6 @@
+function openPanel(tree:ReturnType<typeof create>,label:string){
+  act(()=>tree.root.findAll(n=>n.props.accessibilityLabel===label&&typeof n.props.onPress==='function')[0].props.onPress());
+}
 jest.mock('@copilotkit/react-native/components',()=>({CopilotMarkdown:({content}:{content:string})=>require('react').createElement(require('react-native').Text,null,content)}));
 jest.mock('./AudioVersionPreview',()=>({AudioVersionPreview:()=>null}));
 jest.mock('../storage/databaseClient',()=>({getDatabase:()=>({})}));
@@ -49,9 +52,11 @@ test('returning from account settings rechecks readiness even when the draft is 
   const generate=()=>tree.root.findAll(n=>n.props.accessibilityLabel==='生成视频'&&typeof n.props.onPress==='function')[0];
   try{
     await act(async()=>{tree=create(<VideoDraftScreen id="d"/>);});
+    openPanel(tree,'编辑视频提示词');
     const prompt=tree.root.findAllByType(TextInput).find(n=>n.props.accessibilityLabel==='视频镜头提示词')!;
     act(()=>prompt.props.onChangeText('A camera pan'));
-    expect(generate().props.disabled).toBe(true);
+    expect(generate()).toBeUndefined();
+    expect(tree.root.findAll(n=>n.props.accessibilityLabel==='连接 AutoDL 创作账号'&&n.props.onPress).length).toBeGreaterThan(0);
     mockAccountReady=true;mockFocus++;
     await act(async()=>tree.update(<VideoDraftScreen id="d"/>));
     expect(generate().props.disabled).toBe(false);
@@ -59,7 +64,8 @@ test('returning from account settings rechecks readiness even when the draft is 
     expect(mockPrepare).not.toHaveBeenCalled();expect(mockConfirm).not.toHaveBeenCalled();
     mockAccountReady=false;mockFocus++;
     await act(async()=>tree.update(<VideoDraftScreen id="d"/>));
-    expect(generate().props.disabled).toBe(true);
+    expect(generate()).toBeUndefined();
+    expect(tree.root.findAll(n=>n.props.accessibilityLabel==='连接 AutoDL 创作账号'&&n.props.onPress).length).toBeGreaterThan(0);
     expect(tree.root.findAllByType(TextInput).find(n=>n.props.accessibilityLabel==='视频镜头提示词')?.props.value).toBe('A camera pan');
   }finally{act(()=>tree?.unmount());jest.restoreAllMocks();}
 });
@@ -82,6 +88,7 @@ test('returning from workflow settings refreshes choices without replacing unsav
   const button=(label:string)=>tree.root.findAll(n=>n.props.accessibilityLabel===label&&typeof n.props.onPress==='function')[0];
   try{
     await act(async()=>{tree=create(<VideoDraftScreen id="d"/>);});
+    openPanel(tree,'编辑视频提示词');
     const prompt=()=>tree.root.findByProps({accessibilityLabel:'视频镜头提示词'});
     act(()=>prompt().props.onChangeText('Keep my new direction'));
     const second=JSON.parse(JSON.stringify(mockEntries[0]));second.record.workflowId='new.workflow';second.definition.id='new.workflow';second.definition.metadata.title='Newly installed';
@@ -102,6 +109,7 @@ test('reinstalling a missing workflow restores the editor on return without resu
     expect(JSON.stringify(tree.toJSON())).toContain('工作流不可用');
     mockEntries=installed;mockFocus++;
     await act(async()=>tree.update(<VideoDraftScreen id="d"/>));
+    openPanel(tree,'编辑视频提示词');
     expect(tree.root.findByProps({accessibilityLabel:'视频镜头提示词'})).toBeDefined();
     expect(JSON.stringify(tree.toJSON())).not.toContain('工作流不可用');
     expect(mockPrepare).not.toHaveBeenCalled();expect(mockConfirm).not.toHaveBeenCalled();
@@ -112,6 +120,7 @@ test('a removed and reinstalled workflow preserves unsaved input and clears its 
   const installed=mockEntries;let tree!:ReturnType<typeof create>;
   try{
     await act(async()=>{tree=create(<VideoDraftScreen id="d"/>);});
+    openPanel(tree,'编辑视频提示词');
     act(()=>tree.root.findByProps({accessibilityLabel:'视频镜头提示词'}).props.onChangeText('Preserve this shot'));
     mockEntries=[];mockFocus++;
     await act(async()=>tree.update(<VideoDraftScreen id="d"/>));
@@ -131,9 +140,11 @@ test('reference import locks duplicate taps and editing until picker cancellatio
   const button = () => tree.root.findAll(n => n.props.accessibilityLabel === '添加参考图' && typeof n.props.onPress === 'function')[0];
   try {
     await act(async () => { tree = create(<VideoDraftScreen id="d" />); });
+    openPanel(tree,'添加素材');
     const source=jest.spyOn(Alert,'alert').mockImplementation((_title,_message,buttons)=>{buttons?.find(b=>b.text==='从相册选择')?.onPress?.();});
     act(() => { const onPress = button().props.onPress; onPress(); onPress(); });source.mockRestore();
     expect(mockPick).toHaveBeenCalledTimes(1);
+    openPanel(tree,'提示词');
     expect(tree.root.findByProps({ accessibilityLabel: '视频镜头提示词' }).props.editable).toBe(false);
     await act(async () => release([]));
     expect(tree.root.findByProps({ accessibilityLabel: '视频镜头提示词' }).props.editable).toBe(true);
@@ -147,6 +158,7 @@ test('video submits once directly, stays on its canvas and saves the next descri
     const button=()=>tree.root.findAll(n=>n.props.accessibilityLabel==='生成视频' && typeof n.props.onPress==='function')[0];
   try{
     await act(async()=>{tree=create(<VideoDraftScreen id="d" />);});
+    openPanel(tree,'编辑视频提示词');
     const prompt=()=>tree.root.findAllByType(TextInput).find(n=>n.props.accessibilityLabel==='视频镜头提示词')!;
     act(()=>prompt().props.onChangeText('Camera pushes in'));
     await act(async()=>{button().props.onPress();button().props.onPress();});
@@ -175,11 +187,14 @@ test('switching workflows renders their own parameters and restores each saved d
   const prompt=()=>tree.root.findByProps({accessibilityLabel:'视频镜头提示词'});
   try{
     await act(async()=>{tree=create(<VideoDraftScreen id="d"/>);});
+    openPanel(tree,'编辑视频提示词');
     act(()=>prompt().props.onChangeText('H3 motion'));
     await act(async()=>jest.advanceTimersByTime(650));
     act(()=>button('MiniMax H3 · 切换').props.onPress());
     await act(async()=>button('另一个视频工作流').props.onPress());
+    openPanel(tree,'参数');
     expect(JSON.stringify(tree.toJSON())).toContain('运动风格');
+    openPanel(tree,'提示词');
     act(()=>prompt().props.onChangeText('Alternate motion'));
     await act(async()=>jest.advanceTimersByTime(650));
     act(()=>button('另一个视频工作流 · 切换').props.onPress());
@@ -253,6 +268,7 @@ test('file selection imports native and converted video references in a batch',a
  const button=(label:string)=>tree.root.findAll(n=>n.props.accessibilityLabel===label&&typeof n.props.onPress==='function')[0];
  try{
   await act(async()=>{tree=create(<VideoDraftScreen id="d"/>);});
+    openPanel(tree,'添加素材');
   await act(async()=>button('添加参考图').props.onPress());
   expect(mockDocuments).toHaveBeenCalledWith(expect.objectContaining({type:expect.arrayContaining(['image/*']),multiple:true}));expect(mockImport).toHaveBeenCalledTimes(2);
   expect(convertVideoReference).toHaveBeenCalledWith('file:///b.bmp','image/png');

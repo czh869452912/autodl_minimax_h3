@@ -7,8 +7,7 @@ const mockNavigate=jest.fn();
 jest.mock('expo-router',()=>({useLocalSearchParams:()=>({projectId:mockProjectId}),useRouter:()=>({navigate:mockNavigate}),useFocusEffect:(fn:()=>void)=>require('react').useEffect(fn,[fn])}));
 jest.mock('../agent/AgentScreen',()=>({__esModule:true,default:()=>null}));
 jest.mock('./runtime',()=>({creativeService:()=>({projects:async()=>{if(mockReadError)throw mockReadError;return mockProjects;}})}));
-jest.mock('../storage/databaseClient',()=>({getDatabase:()=>({})}));
-jest.mock('../storage/databaseAccess',()=>({checkDatabaseAccessAsync:async()=>{if(!mockAccess)throw Error('protected');return true;}}));
+jest.mock('../storage/databaseClient',()=>({getDatabase:()=>({}),canUseWorkspaceDatabase:async()=>{if(!mockAccess)throw Error('protected');return true;}}));
 jest.mock('../agent/LocalHistoryBrowser',()=>({LocalHistoryBrowser:()=>null}));
 beforeEach(()=>{mockProjectId=undefined;mockReadError=undefined;mockAccess=true;mockProjects=[{id:'p',title:'Project'}];jest.clearAllMocks();});
 test('opens chat directly and project scope changes remount the correct conversation',async()=>{let tree!:ReturnType<typeof create>;try{

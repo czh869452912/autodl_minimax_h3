@@ -133,6 +133,13 @@ class MediaModule(private val context: ReactApplicationContext) : ReactContextBa
   private val integrity = MediaIntegrity(context)
   private val novelAi = NovelAiTransport(File(context.filesDir, "creative-responses"))
   @ReactMethod
+  fun prepareNovelAiReference(source: String, promise: Promise) {
+    executors.executeMedia {
+      try { promise.resolve(NovelAiImagePreparation(context.filesDir).reference(source)) }
+      catch (error: Exception) { promise.reject("NOVELAI_REFERENCE_FAILED", "无法处理精确参考图，请检查原件。", error) }
+    }
+  }
+  @ReactMethod
   fun prepareNovelAiImage(source: String, width: Double, height: Double, mask: Boolean, strokes: String, promise: Promise) {
     if (!width.isFinite() || !height.isFinite() || width % 1.0 != 0.0 || height % 1.0 != 0.0 || width !in 64.0..49152.0 || height !in 64.0..49152.0) {
       promise.reject("NOVELAI_IMAGE_DIMENSIONS_INVALID", "NOVELAI_IMAGE_DIMENSIONS_INVALID"); return
@@ -166,6 +173,13 @@ class MediaModule(private val context: ReactApplicationContext) : ReactContextBa
     }
   }
   override fun getName() = "AutoDLMedia"
+
+  @ReactMethod
+  fun editorLongPress() {
+    com.facebook.react.bridge.UiThreadUtil.runOnUiThread {
+      context.currentActivity?.window?.decorView?.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+    }
+  }
 
   override fun invalidate() {
     dohPrototype?.close()

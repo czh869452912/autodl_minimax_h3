@@ -5,7 +5,7 @@ import { ensureAppDatabase } from './database';
 import { createPreMigrationBackup } from './backup';
 import { AppMigrationError } from './recovery';
 import { withRetryingQueries } from './sqliteBusy';
-import { protectDatabase } from './databaseAccess';
+import { protectDatabase, checkDatabaseAccessAsync } from './databaseAccess';
 
 let sharedDatabase: AppDatabase | undefined;
 export type DatabaseStartupState =
@@ -47,4 +47,9 @@ export function getDatabaseStartupState(): DatabaseStartupState {
 export function resetDatabaseClientForTests(): void {
   sharedDatabase = undefined;
   startupState = { mode: 'writable' };
+}
+
+/** Check the current handle without exposing storage internals to screen components. */
+export function canUseWorkspaceDatabase(){
+  return checkDatabaseAccessAsync(getDatabase());
 }

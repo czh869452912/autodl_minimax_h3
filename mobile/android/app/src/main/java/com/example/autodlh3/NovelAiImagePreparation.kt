@@ -19,7 +19,23 @@ import java.io.File
 
 /** Local source files remain immutable. Only normalized PNG bytes enter the request. */
 class NovelAiImagePreparation(private val privateRoot: File) {
-  fun prepare(source: String, width: Int, height: Int, mask: Boolean, strokesJson: String): String {
+  // V5 chooses the closest aspect ratio on a 64px grid with a 1 MP budget.
+  fun reference(source: String): String {
+    val uri = Uri.parse(source)
+    require(uri.scheme == "file")
+    val file = File(requireNotNull(uri.path)).canonicalFile
+    require(file.path.startsWith(privateRoot.canonicalPath + File.separator))
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    require(bounds.outWidth > 0 && bounds.outHeight > 0)
+    val swap = runCatching { ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) in 5..8 }.getOrDefault(false)
+    val ratio = if (swap) bounds.outHeight.toDouble()/bounds.outWidth else bounds.outWidth.toDouble()/bounds.outHeight
+    val buckets = (16..64).flatMap { n -> listOf(256/n to n, n to 256/n) }
+    val (w,h) = buckets.minBy { kotlin.math.abs(kotlin.math.ln(ratio * it.second / it.first)) }
+    return prepare(source, w*64, h*64, false, "[]", true)
+  }
+
+  fun prepare(source: String, width: Int, height: Int, mask: Boolean, strokesJson: String, crop: Boolean = false): String {
     require(width >= 64 && height >= 64 && width % 64 == 0 && height % 64 == 0 && width.toLong() * height <= 3145728) { "NOVELAI_IMAGE_DIMENSIONS_INVALID" }
     require(strokesJson.length <= 256 * 1024) { "NOVELAI_MASK_TOO_LARGE" }
     val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -69,7 +85,12 @@ class NovelAiImagePreparation(private val privateRoot: File) {
           val oriented = if (matrix.isIdentity) bitmap else Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
           try {
             val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { if (mask) colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }) }
-            canvas.drawBitmap(oriented, null, Rect(0, 0, width, height), paint)
+            val scale = maxOf(width.toDouble()/oriented.width, height.toDouble()/oriented.height)
+            val w = if (crop) (oriented.width*scale+0.5).toInt() else width
+            val h = if (crop) (oriented.height*scale+0.5).toInt() else height
+            val x = (width-w)/2
+            val y = (height-h)/2
+            canvas.drawBitmap(oriented, null, Rect(x,y,x+w,y+h), paint)
           } finally { if (oriented !== bitmap) oriented.recycle() }
         } finally { bitmap.recycle() }
       }

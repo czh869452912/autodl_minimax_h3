@@ -14,7 +14,7 @@ test('header exposes active count and opens a compact inbox with direct task nav
   expect(mockPush).not.toHaveBeenCalled();
   expect(JSON.stringify(tree.toJSON())).toContain('1分00秒');
   expect(JSON.stringify(tree.toJSON())).toContain('执行 ');
-  act(()=>tree.root.findAll(n=>n.props.accessibilityLabel==='查看任务 image-job'&&n.props.onPress)[0].props.onPress());
+  act(()=>tree.root.findAll(n=>n.props.accessibilityLabel==='查看任务，生成中，A cabin'&&n.props.onPress)[0].props.onPress());
   expect(mockPush).toHaveBeenCalledWith({pathname:'/creative-task/[id]',params:{id:'image-job'}});
  }finally{act(()=>tree?.unmount());}
 });
@@ -28,10 +28,10 @@ test('all tasks remains outside scrolling results and explicit close dismisses t
   act(()=>button('打开任务中心，2 个任务进行中').props.onPress());
   expect(tree.root.findByType(ScrollView).findAll(n=>n.props.accessibilityLabel==='全部任务')).toHaveLength(0);
   act(()=>button('收起最近任务').props.onPress());
-  expect(button('查看任务 image-job')).toBeUndefined();
+  expect(button('查看任务，生成中，A cabin')).toBeUndefined();
   act(()=>button('打开任务中心，2 个任务进行中').props.onPress());
   act(()=>button('全部任务').props.onPress());
   expect(mockNavigate).toHaveBeenCalledWith('/(tabs)/tasks');
-  expect(button('查看任务 image-job')).toBeUndefined();
+  expect(button('查看任务，生成中，A cabin')).toBeUndefined();
  }finally{act(()=>tree?.unmount());}
 });

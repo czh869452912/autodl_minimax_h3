@@ -34,7 +34,6 @@ export function NovelAiSettings({ input, update, editable, onClose, inline=false
     {customSize||sizeGroup==='custom'?<View style={[s.row,{flexWrap:'nowrap'}]}>{field('宽度（64 的倍数）','width')}<IconAction label="交换宽高" icon="refresh" disabled={!editable} onPress={()=>update({width:input.height,height:input.width})}/>{field('高度（64 的倍数）','height')}</View>:null}
     </>}
     <View style={{flexDirection:'row',alignItems:'center',gap:10}}><Text style={{fontSize:12,color:COLORS.textMuted}}>张数</Text><View style={{flex:1}}><SegmentedChoices singleRow label="生成张数" options={['1','2','3','4'].map(id=>({id,label:id}))} value={String(input.samples)} disabled={!editable || input.enhance || Boolean(input.enhancement)} onChange={value=>update({samples:Number(value)})} /></View></View>
-    {input.action!=='generate' && !input.enhancement?<><SectionHeading title="底图影响" /><View style={s.row}>{field('变化强度（0–1）','strength')}{field('额外噪声（0–1）','noise')}</View></>:null}
     {input.enhance && !input.enhancement?<><Text style={s.muted}>已保留旧草稿的 Max 增强设置。</Text><TextAction label="切回普通图生图" disabled={!editable} onPress={()=>update({enhance:false})} /></>:null}
 
     {range('步数','steps',1,50,1,medium?14:undefined)}
@@ -49,7 +48,6 @@ export function NovelAiSettings({ input, update, editable, onClose, inline=false
 
     {v5 ? <><NovelAiToggle label="保留透明边缘颜色" value={input.straightAlpha} onChange={straightAlpha=>update({straightAlpha})} disabled={!editable} /><NovelAiToggle label="自动整理画面文字" value={input.autoText} onChange={autoText=>update({autoText})} disabled={!editable} /></> : null}
     {input.action !== 'generate' ? <><NovelAiNumberField label="额外噪声 Seed" placeholder="默认主种子减一" value={input.extraNoiseSeed} editable={editable} onChange={extraNoiseSeed=>update({extraNoiseSeed})} /></> : null}
-    {input.action === 'infill' ? <><SectionHeading title="局部重绘" />{field('未遮罩区域变化强度（0–1）','inpaintStrength')}<NovelAiToggle label="合成回原图" value={input.addOriginalImage} onChange={addOriginalImage=>update({addOriginalImage})} disabled={!editable} /></> : null}
     </View>:null}
   </>;
   return inline?<View style={{flex:1,minHeight:0,backgroundColor:COLORS.surface}}><View style={[s.row,{paddingHorizontal:8,borderBottomWidth:0.5,borderBottomColor:COLORS.border}]}><Text style={{fontSize:13,fontWeight:'600',color:COLORS.text}}>生成设置</Text><IconAction label="关闭生成设置" icon="close" onPress={onClose} /></View><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingHorizontal:10,paddingVertical:4,gap:4}}>{content}</ScrollView></View>:<ParameterSheet fullScreen title="生成设置" onClose={onClose}>{content}</ParameterSheet>;
