@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { AccessibilityInfo, Animated, Image, Modal, View } from 'react-native';
+import { AccessibilityInfo, Animated, Image, Modal, PixelRatio, View } from 'react-native';
 import {GestureDetector} from 'react-native-gesture-handler';
 import { ImagePreview } from './ImagePreview';
 
@@ -136,4 +136,27 @@ test('gallery keeps only three pages and shows reset only while zoomed',()=>{
     expect(tree.root.findAllByType(Image).filter(n=>n.props.testID==='image-page-neighbor')).toHaveLength(2);
     expect(tree.root.findAll(n=>n.props.source?.uri==='file:///a.png')).toHaveLength(0);
   }finally{act(()=>tree?.unmount());}
+});
+
+test('actual pixels use the physical screen density and allow zoom above 4x for large originals',()=>{
+  jest.spyOn(PixelRatio,'get').mockReturnValue(3);
+  let tree!:ReturnType<typeof create>;
+  try{
+    act(()=>{tree=create(<ImagePreview uri="file:///large.png" onClose={jest.fn()}/>);});
+    act(()=>tree.root.findAllByType(View).find(n=>n.props.onLayout)!.props.onLayout({nativeEvent:{layout:{width:320,height:600}}}));
+    const image=()=>tree.root.findByProps({testID:'reference-image-preview'});
+    act(()=>image().props.onLoad({nativeEvent:{source:{width:7680,height:4320}}}));
+    const tap=(label:string)=>act(()=>tree.root.findAll(n=>n.props.accessibilityLabel===label&&n.props.onPress)[0].props.onPress());
+    tap('原始像素 1:1');
+    expect(image().props.style.transform[2].scale).toBe(8);
+    tap('适应屏幕');
+    expect(image().props.style.transform[2].scale).toBe(1);
+    const [double,single]=tree.root.findByType(GestureDetector).props.gesture.gestures[2].gestures[1].gestures;
+    act(()=>double.handlers.onEnd({x:240,y:300},true));
+    expect(image().props.style.transform[0].translateX).toBe(-560);
+    act(()=>single.handlers.onEnd({},true));
+    expect(tree.root.findAllByProps({accessibilityLabel:'适应屏幕'})).toHaveLength(0);
+    act(()=>single.handlers.onEnd({},true));
+    tap('适应屏幕');
+  }finally{act(()=>tree?.unmount());jest.restoreAllMocks();}
 });

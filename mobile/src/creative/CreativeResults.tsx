@@ -27,9 +27,8 @@ import { ImagePreview } from '../ui/ImagePreview';
 import { HoldToCompare } from '../ui/HoldToCompare';
 import { VersionComparison } from './VersionComparison';
 import type { NovelAiDraftInput } from './novelAiProtocol';
+import {ImageHistoryStrip} from './ImageHistoryStrip';
 import { ImageHistorySheet, resultImageDetails } from './ImageHistorySheet';
-import { WorkbenchRegion } from './WorkbenchMotion';
-import { imageWorkbenchLayout } from './imageWorkbenchLayout';
 
 export const creativeJobLabel = (status: string) => ({ DRAFT: '准备中', VALIDATING: '检查生成条件', READY_TO_SUBMIT: '等待提交', SUBMITTING: '正在提交', QUEUED: '排队中', RUNNING: '正在生成', SUCCEEDED: '生成已完成', PARTIAL_SUCCEEDED: '部分生成完成', FAILED: '生成未完成，请查看原因', CANCELLED: '已取消', UNKNOWN: '暂时无法确认结果，请核查原任务' }[status] ?? '正在读取进度');
 
@@ -37,7 +36,6 @@ export function CreativeResults({ draft, host='workbench', onlyJob=false, taskDe
   const router = useRouter();
   const { width,height,fontScale } = useWindowDimensions();
   const [bounds,setBounds]=useState({width,height:height*0.65});
-  const layout=imageWorkbenchLayout(bounds.width,bounds.height,fontScale);
 
   const [selectedVersion,setSelectedVersion]=useState<AssetVersion>();
   const [sourceVersion,setSourceVersion]=useState<AssetVersion>();
@@ -53,8 +51,10 @@ export function CreativeResults({ draft, host='workbench', onlyJob=false, taskDe
   const [processing,setProcessing]=useState(false),[more,setMore]=useState(false),[localHistory,setLocalHistory]=useState(false);
   const history=historyVisible??localHistory;
 
-  const historySearch=canvas && history && !layout.sideBySide;
-  const previewHeight=history && !layout.sideBySide?bounds.height-layout.panelHeight:bounds.height;
+  const [browse,setBrowse]=useState(false);
+  const strip=canvas&&history&&draft.provider_id==='novelai';
+  const previewHeight=bounds.height-(strip?(bounds.height<380?100:122):0);
+  useEffect(()=>{if(!history)setBrowse(false);},[history]);
   const minimalChrome=canvas && previewHeight<220;
   const setHistory=onHistoryVisibilityChange??setLocalHistory;
   const [parameters, setParameters] = useState(false);
@@ -213,10 +213,10 @@ export function CreativeResults({ draft, host='workbench', onlyJob=false, taskDe
       {draft.shot_id?<IconAction label="用于此镜头" icon="image" disabled={unavailable} onPress={apply} />:null}
       <IconAction label="更多成果操作" icon="filter_list" onPress={()=>setMore(true)} />
     </View></View>:null}
-    {current.state==='AVAILABLE' && current.relativePath?image?<View testID="result-image-stage" style={{flex:1,minHeight:0,marginVertical:6,borderRadius:12,overflow:'hidden',backgroundColor:COLORS.surfaceRaised}}><ZoomableImage uri={`${FileSystem.documentDirectory}${current.relativePath}`} identity={current.id} label={`当前图片，版本 ${current.versionNo}`} onOpen={()=>setFullScreen(true)} onLongPress={()=>setMore(true)} originalUri={original?`${FileSystem.documentDirectory}${original.relativePath}`:undefined} showOriginal={showingOriginal}/>{original?<View testID="result-compare-overlay" style={{position:'absolute',right:10,bottom:10}}><HoldToCompare active={showingOriginal} onChange={held=>setHeldOriginal(held?current.id:undefined)} /></View>:null}</View>:<View testID="result-video-stage" style={{flex:1,minHeight:0,overflow:'hidden',borderRadius:8}}><VideoPlayer source={`${FileSystem.documentDirectory}${current.relativePath}`} /></View>:<Text style={s.muted}>原文件尚不可用，请在素材详情中恢复。</Text>}
+    {current.state==='AVAILABLE' && current.relativePath?image?<View testID="result-image-stage" style={{flex:1,minHeight:0,marginVertical:6,borderRadius:12,overflow:'hidden',backgroundColor:COLORS.surfaceRaised}}><ZoomableImage uri={`${FileSystem.documentDirectory}${current.relativePath}`} identity={current.id} label={`当前图片，版本 ${current.versionNo}`} onOpen={()=>setFullScreen(true)} onLongPress={()=>setMore(true)} onPrevious={newer?()=>selectNeighbor(newer):undefined} onNext={older?()=>selectNeighbor(older):undefined} originalUri={original?`${FileSystem.documentDirectory}${original.relativePath}`:undefined} showOriginal={showingOriginal}/>{original?<View testID="result-compare-overlay" style={{position:'absolute',right:10,bottom:10}}><HoldToCompare active={showingOriginal} onChange={held=>setHeldOriginal(held?current.id:undefined)} /></View>:null}</View>:<View testID="result-video-stage" style={{flex:1,minHeight:0,overflow:'hidden',borderRadius:8}}><VideoPlayer source={`${FileSystem.documentDirectory}${current.relativePath}`} /></View>:<Text style={s.muted}>原文件尚不可用，请在素材详情中恢复。</Text>}
     {!image && versions.length>1?<TextAction label={`版本历史 · ${versions.length}`} onPress={()=>setHistory(true)}/>:null}
-    {image && !minimalChrome?<View style={{flexDirection:'row',alignItems:'center',gap:6,flexWrap:'wrap'}}>
-      <Text selectable style={{fontSize:11,lineHeight:16,color:COLORS.textMuted}}>Seed {currentInfo?.seed??'未记录'}</Text>
+    {image && !minimalChrome?<View testID="image-seed-row" style={{height:Math.max(32,Math.ceil(16*fontScale)+10),flexDirection:'row',alignItems:'center',gap:6}}>
+      <Text numberOfLines={1} selectable style={{flexShrink:1,fontSize:11,lineHeight:16,color:COLORS.textMuted}}>Seed {currentInfo?.seed??'未记录'}</Text>
       {onReuse && currentInfo?.seed!==undefined?<Pressable accessibilityRole="button" accessibilityLabel="复用 Seed" accessibilityState={{disabled:busy || disabled}} disabled={busy || disabled} onPress={()=>onReuse({seed:currentInfo.seed})} style={({pressed})=>({minHeight:28,paddingHorizontal:6,paddingVertical:4,justifyContent:'center',borderRadius:6,backgroundColor:pressed?COLORS.primarySoft:'transparent',opacity:busy || disabled?0.4:1})}><Text style={{fontSize:11,lineHeight:16,color:COLORS.primaryActive}}>复用 Seed</Text></Pressable>:null}
     </View>:null}
 
@@ -227,7 +227,15 @@ export function CreativeResults({ draft, host='workbench', onlyJob=false, taskDe
   if(!previewVisible)return null;
   return <View style={dock || canvas?{flex:1}:{gap:12}}>
     {canvas && (saveRequested&&deliveryNotice||notice)?<View style={{position:'absolute',bottom:8,left:12,right:12,zIndex:10,padding:8,borderRadius:10,backgroundColor:COLORS.surfaceRaised}}>{saveStatus}<TextAction label="关闭保存提示" onPress={()=>{setSaveRequested(false);setNotice('');}}/></View>:null}
-    {canvas?<View onLayout={event=>setBounds(event.nativeEvent.layout)} style={{flex:1,minHeight:0,flexDirection:layout.sideBySide?'row':'column'}}><View testID="history-preview-region" style={{flex:1,minHeight:0,display:historySearch?'none':'flex'}}>{canvasContent}</View><WorkbenchRegion visible={history && draft.provider_id==='novelai'} size={layout.sideBySide?layout.panelWidth:historySearch?bounds.height:layout.panelHeight} horizontal={layout.sideBySide} testID="inline-image-history" style={{borderRadius:14,borderWidth:0.5,borderColor:COLORS.border,backgroundColor:COLORS.surface}}><ImageHistorySheet source={history?historyScope:undefined} inline rail={layout.sideBySide || historySearch} versions={versions} selectedId={current?.id} locked={historyLocked} onLock={toggleHistoryLock} onSelect={version=>{setSelectedVersion(version);setSelected(version.id);if(historySearch)setHistory(false);}} onExport={exportHistory} onClose={()=>setHistory(false)} /></WorkbenchRegion></View>:dock?<ScrollView contentContainerStyle={{padding:16,gap:12}}>{content}</ScrollView>:content}
+    {canvas?<View onLayout={event=>setBounds(event.nativeEvent.layout)} style={{flex:1,minHeight:0}}>
+      <View testID="history-preview-region" style={{flex:1,minHeight:0}}>{canvasContent}</View>
+      {strip?<ImageHistoryStrip rows={versions} selected={current} onSelect={selectNeighbor}
+        onBrowse={()=>setBrowse(true)} onLock={toggleHistoryLock} locked={historyLocked} compact={bounds.height<380}
+        more={paged.next?paged.loadMore:undefined} onClose={()=>setHistory(false)}/>:null}
+      {strip&&browse?<ImageHistorySheet source={historyScope} versions={versions} selectedId={current?.id}
+        locked={historyLocked} onLock={toggleHistoryLock} onSelect={selectNeighbor}
+        onExport={exportHistory} onClose={()=>setBrowse(false)}/>:null}
+    </View>:dock?<ScrollView contentContainerStyle={{padding:16,gap:12}}>{content}</ScrollView>:content}
     {!canvas?actions:null}
     {processing && current?<ImageProcessingSheet version={current} projectId={draft.project_id??undefined} shotId={draft.shot_id??undefined} replace={host==='workbench'} onClose={()=>setProcessing(false)} />:null}
     {more?<ParameterSheet title="成果操作" onClose={()=>setMore(false)}>
@@ -243,6 +251,6 @@ export function CreativeResults({ draft, host='workbench', onlyJob=false, taskDe
     {parameters?<DraftParametersSheet draft={parameterDraft??draft} onClose={()=>setParameters(false)} />:null}
     {history && !(canvas && draft.provider_id==='novelai')?draft.provider_id==='novelai'?<ImageHistorySheet source={historyScope} versions={versions} selectedId={current?.id} locked={historyLocked} onLock={toggleHistoryLock} onSelect={version=>{setSelectedVersion(version);setSelected(version.id);}} onExport={exportHistory} onClose={()=>setHistory(false)} />:<ParameterSheet fullScreen={!canvas} title="版本历史" description="选择仅改变预览，不改变项目采用" onClose={()=>setHistory(false)}><FlatList horizontal data={versions} keyExtractor={v=>v.id} initialNumToRender={8} windowSize={5} onEndReached={paged.next?paged.loadMore:undefined} renderItem={({item})=><>{versionChoices([item])}</>} ListFooterComponent={paged.next?<TextAction label="加载更早结果" disabled={paged.loading} onPress={paged.loadMore}/>:null}/></ParameterSheet>:null}
     {comparing?<ParameterSheet fullScreen title="版本对照" onClose={()=>setComparing(false)}><VersionComparison versions={versions} onLoadMore={paged.next?paged.loadMore:undefined} loading={paged.loading} /></ParameterSheet>:null}
-    {fullScreen && current?.relativePath?<ImagePreview imageKey={current.id} uri={`${FileSystem.documentDirectory}${current.relativePath}`} title={`版本 ${current.versionNo}`} previousUri={older?.relativePath?`${FileSystem.documentDirectory}${older.relativePath}`:undefined} nextUri={newer?.relativePath?`${FileSystem.documentDirectory}${newer.relativePath}`:undefined} onClose={()=>setFullScreen(false)} comparison={original?{uri:`${FileSystem.documentDirectory}${original.relativePath}`,label:`原图 · v${original.versionNo}`}:undefined} onPrevious={older?()=>selectNeighbor(older):undefined} onNext={newer?()=>selectNeighbor(newer):undefined} />:null}
+    {fullScreen && current?.relativePath?<ImagePreview imageKey={current.id} uri={`${FileSystem.documentDirectory}${current.relativePath}`} title={`版本 ${current.versionNo}`} previousUri={newer?.relativePath?`${FileSystem.documentDirectory}${newer.relativePath}`:undefined} nextUri={older?.relativePath?`${FileSystem.documentDirectory}${older.relativePath}`:undefined} onClose={()=>setFullScreen(false)} comparison={original?{uri:`${FileSystem.documentDirectory}${original.relativePath}`,label:`原图 · v${original.versionNo}`}:undefined} onPrevious={newer?()=>selectNeighbor(newer):undefined} onNext={older?()=>selectNeighbor(older):undefined} />:null}
   </View>;
 }

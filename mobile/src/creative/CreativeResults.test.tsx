@@ -207,7 +207,7 @@ test('canvas tools use the selected version in place and a new job selects its o
   let tree!: ReturnType<typeof create>;
   try {
     await act(async () => { tree = create(<CreativeResults draft={draft} canvas onEnhance={enhance} onCurrentVersion={current} onJobStatus={status} historySignal={1} />); });
-    act(() => findButton(tree, '查看版本 1').props.onPress());
+    act(() => findButton(tree, '预览历史版本 1').props.onPress());
     act(() => findButton(tree, '增强图片').props.onPress());
     expect(enhance).toHaveBeenCalledWith(mockVersions[1]);
     expect(mockExecute).not.toHaveBeenCalled();
@@ -217,7 +217,7 @@ test('canvas tools use the selected version in place and a new job selects its o
     mockVersions = [{ ...mockVersions[0], id: 'new', versionNo: 3, recipe: { jobId: 'new-job' } }, ...mockVersions];
     await act(async () => { tree.update(<CreativeResults draft={{...draft,job_id:'new-job'}} canvas onEnhance={enhance} onCurrentVersion={current} onJobStatus={status} historySignal={1} />); });
     expect(current).toHaveBeenLastCalledWith(mockVersions[0]);
-    expect(findButton(tree, '查看版本 1')).toBeUndefined(); // Choosing a result returns to the canvas.
+    expect(findButton(tree, '预览历史版本 1')).toBeDefined();
   } finally { act(() => tree?.unmount()); }
 });
 
@@ -226,7 +226,7 @@ test('history scroll lock does not freeze the result of a new generation', async
   try {
     await act(async()=>{tree=create(<CreativeResults draft={draft} canvas onCurrentVersion={current} historySignal={1}/>);});
     act(()=>findButton(tree,'自动滚动到最新结果 · 点击锁定历史滚动').props.onPress());
-    act(()=>findButton(tree,'查看版本 1').props.onPress());
+    act(()=>findButton(tree,'预览历史版本 1').props.onPress());
     mockVersions=[{...mockVersions[0],id:'new',versionNo:3,recipe:{jobId:'new-job'}},...mockVersions];
     await act(async()=>tree.update(<CreativeResults draft={{...draft,job_id:'new-job'}} canvas onCurrentVersion={current} historySignal={2}/>));
     expect(current).toHaveBeenLastCalledWith(expect.objectContaining({id:'new'}));
@@ -332,7 +332,8 @@ test('image canvas keeps history hidden until its explicit history control opens
   expect(findButton(tree,'预览历史版本 1')).toBeUndefined();
   expect(tree.root.findAll(n=>n.props.accessibilityLabel==='生成历史搜索')).toHaveLength(0);
   await act(async()=>tree.update(<CreativeResults draft={draft} canvas historyVisible/>));
-  expect(tree.root.findAllByType(require('./ImageHistorySheet').ImageHistorySheet).length).toBeGreaterThan(0);
+  expect(tree.root.findByProps({testID:'image-filmstrip'}).props.horizontal).toBe(true);
+  expect(findButton(tree,'全部历史')).toBeDefined();
  }finally{act(()=>tree?.unmount());}
 });
 
@@ -341,18 +342,35 @@ test('history browser keeps a stable grid and query across keyboard transitions'
   const render=()=> <CreativeResults draft={draft} canvas historyVisible onCurrentVersion={selected}/>;
   try{
     await act(async()=>{tree=create(render());});
+    act(()=>findButton(tree,'全部历史').props.onPress());
     const search=()=>tree.root.findAll(n=>n.props.accessibilityLabel==='搜索生成历史'&&typeof n.props.onChangeText==='function')[0];
     act(()=>search().props.onChangeText('12345'));
     const version=selected.mock.calls.at(-1)?.[0]?.id;
     mockKeyboardVisible=true;
     await act(async()=>tree.update(render()));
     expect(search().props.value).toBe('12345');
-    expect(StyleSheet.flatten(tree.root.findByProps({testID:'history-preview-region'}).props.style).display).toBe('none');
+    expect(StyleSheet.flatten(tree.root.findByProps({testID:'history-preview-region'}).props.style).display).not.toBe('none');
     expect(findButton(tree,'关闭生成历史')).toBeDefined();
     expect(selected.mock.calls.at(-1)?.[0]?.id).toBe(version);
     mockKeyboardVisible=false;
     await act(async()=>tree.update(render()));
     expect(search().props.value).toBe('12345');
-    expect(StyleSheet.flatten(tree.root.findByProps({testID:'history-preview-region'}).props.style).display).toBe('none');
+    expect(StyleSheet.flatten(tree.root.findByProps({testID:'history-preview-region'}).props.style).display).not.toBe('none');
   }finally{act(()=>tree?.unmount());}
+});
+
+test('the Seed row keeps the same height when a reusable Seed appears',async()=>{
+ let tree!:ReturnType<typeof create>;
+ try{
+   mockVersions[0].recipe.output={seed:0};
+   await act(async()=>{tree=create(<CreativeResults draft={draft} canvas historyVisible onReuse={()=>undefined}/>);});
+   const seedHeight=()=>StyleSheet.flatten(tree.root.findByProps({testID:'image-seed-row'}).props.style).height;
+   const height=seedHeight();
+   expect(height).toBeGreaterThanOrEqual(28);
+   expect(findButton(tree,'复用 Seed')).toBeDefined();
+   await act(async()=>findButton(tree,'预览历史版本 1').props.onPress());
+   expect(findButton(tree,'复用 Seed')).toBeUndefined();
+   expect(seedHeight()).toBe(height);
+   expect(tree.root.findByProps({testID:'image-filmstrip'}).props.horizontal).toBe(true);
+ }finally{act(()=>tree?.unmount());}
 });
