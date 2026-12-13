@@ -29,7 +29,7 @@ export function imageMetadataFields(raw:Record<string,string>,recipe:Record<stri
     ['增强强度',input?.enhancement?input.strength:undefined],['增强噪声',input?.enhancement?input.noise:undefined],
   ].filter((row):row is [string,any]=>row[1]!==undefined && row[1]!==null && row[1]!=='').map(([label,value])=>({label,value:typeof value==='object'?JSON.stringify(value,null,2):String(value)}));
 }
-function MetadataSheet({version,onClose,onReuse}:{version:AssetVersion;onClose:()=>void;onReuse?:(patch:Partial<NovelAiDraftInput>)=>void}){
+export function MetadataSheet({version,onClose,onReuse}:{version:AssetVersion;onClose:()=>void;onReuse?:(patch:Partial<NovelAiDraftInput>)=>void}){
   const [info,setInfo]=useState<CreativeImageInfo>(),[error,setError]=useState(''),[loaded,setLoaded]=useState(false),[rawOpen,setRawOpen]=useState(false),[tab,setTab]=useState('simplified'),[expandedRaw,setExpandedRaw]=useState(false),[notice,setNotice]=useState('');
   useEffect(()=>{let active=true;(async()=>{
     if(version.state!=='AVAILABLE' || !version.relativePath)throw new Error('原件待恢复，以下仅显示 App 已保存的记录');

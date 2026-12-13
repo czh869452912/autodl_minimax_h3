@@ -12,6 +12,7 @@ let mockKeyboardVisible=false;
 jest.mock('../ui/useKeyboardVisible',()=>({useKeyboardVisible:()=>mockKeyboardVisible}));
 const mockDismissTo=jest.fn();
 const mockPush = jest.fn(), mockReplace = jest.fn(), mockExecute = jest.fn();
+const mockSourceDraft=jest.fn();
 const mockReadStatus=jest.fn(async()=>({status:mockStatus}));
 const mockReadVersions=jest.fn(async(ids:string[])=>mockVersions.filter(v=>ids.includes(v.id)));
 const mockHistoryPage=jest.fn(async({assetIds,jobId,after,before,limit=40}:any)=>{
@@ -21,7 +22,7 @@ const mockHistoryPage=jest.fn(async({assetIds,jobId,after,before,limit=40}:any)=
 });
 let mockStatus = 'SUCCEEDED', mockVersions: AssetVersion[] = [];
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, dismissTo:mockDismissTo, replace: mockReplace }), useFocusEffect: (fn: () => void) => require('react').useEffect(fn, [fn]) }));
-jest.mock('./runtime', () => ({ creativeService: () => ({ project:async()=>({id:'project'}),shots:async()=>[{id:'shot',revision:7}], deliveries:mockDeliveries, resultHistoryPage:mockHistoryPage, versionsByIds:mockReadVersions, execute: mockExecute }), creativeFiles:()=>({verify:async()=>({state:'AVAILABLE'})}), exportCreativeVersion: jest.fn() }));
+jest.mock('./runtime', () => ({ creativeService: () => ({ project:async()=>({id:'project'}),shots:async()=>[{id:'shot',revision:7}], submittedDraftForJob:mockSourceDraft,deliveries:mockDeliveries, resultHistoryPage:mockHistoryPage, versionsByIds:mockReadVersions, execute: mockExecute }), creativeFiles:()=>({verify:async()=>({state:'AVAILABLE'})}), exportCreativeVersion: jest.fn() }));
 jest.mock('../storage/databaseClient', () => ({ getDatabase: () => ({ getFirstAsync: ()=>mockReadStatus() }) }));
 jest.mock('./MediaPreview', () => ({ MediaPreview: () => null }));
 jest.mock('../media/VideoPlayer', () => ({ VideoPlayer: () => null }));
@@ -372,5 +373,20 @@ test('the Seed row keeps the same height when a reusable Seed appears',async()=>
    expect(findButton(tree,'复用 Seed')).toBeUndefined();
    expect(seedHeight()).toBe(height);
    expect(tree.root.findByProps({testID:'image-filmstrip'}).props.horizontal).toBe(true);
+ }finally{act(()=>tree?.unmount());}
+});
+
+test('workbench copies the selected historical job, not the latest task',async()=>{
+ let tree!:ReturnType<typeof create>;
+ try{
+   mockVersions[1].recipe.jobId='old-job';
+   mockSourceDraft.mockResolvedValue({...draft,job_id:'old-job',id:'old-draft'});
+   await act(async()=>{tree=create(<CreativeResults draft={draft} canvas initialVersionId="version-1"/>);});
+   await act(async()=>findButton(tree,'更多成果操作').props.onPress());
+   expect(mockSourceDraft).toHaveBeenCalledWith('old-job');
+   expect(findButton(tree,'版本历史 · 2')).toBeUndefined();
+   await act(async()=>findButton(tree,'复制为新草稿').props.onPress());
+   expect(mockExecute).toHaveBeenCalledWith({name:'draft.copySubmitted',payload:{id:'old-draft'}},expect.any(String));
+   expect(mockPush).toHaveBeenCalledWith({pathname:'/image-draft/[id]',params:{id:'next'}});
  }finally{act(()=>tree?.unmount());}
 });

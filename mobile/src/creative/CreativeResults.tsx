@@ -17,7 +17,8 @@ import { createId } from '../ids';
 import { IconAction, ParameterSheet, SectionHeading, TextAction } from './WorkbenchUI';
 import { MediaPreview } from './MediaPreview';
 import { defaultNovelAiDraft, novelAiDraftInput } from './novelAiProtocol';
-import {ImageMetadataPanel} from './ImageMetadataPanel';
+import {ImageResultActions,UpscaleButton} from './ImageResultActions';
+import {ImageMetadataPanel,MetadataSheet} from './ImageMetadataPanel';
 import { ImageProcessingSheet } from './ImageProcessingSheet';
 import { ResultActionBar } from './ResultActionBar';
 import { CopySubmittedDraft } from './CopySubmittedDraft';
@@ -32,7 +33,7 @@ import { ImageHistorySheet, resultImageDetails } from './ImageHistorySheet';
 
 export const creativeJobLabel = (status: string) => ({ DRAFT: '准备中', VALIDATING: '检查生成条件', READY_TO_SUBMIT: '等待提交', SUBMITTING: '正在提交', QUEUED: '排队中', RUNNING: '正在生成', SUCCEEDED: '生成已完成', PARTIAL_SUCCEEDED: '部分生成完成', FAILED: '生成未完成，请查看原因', CANCELLED: '已取消', UNKNOWN: '暂时无法确认结果，请核查原任务' }[status] ?? '正在读取进度');
 
-export function CreativeResults({ draft, host='workbench', onlyJob=false, taskDetail=false, disabled = false, dock = false, canvas=false, onEditVideo, onCurrentVersion, onJobStatus, onEnhance, onUpscale, onReuse, onPrecise, onUseImage, historySignal=0, initialVersionId,previewVisible=true,relatedAssetIds,historyVisible,onHistoryVisibilityChange }: { draft: CreativeDraft; host?:'workbench'|'task'; onlyJob?:boolean; taskDetail?:boolean; disabled?: boolean; dock?:boolean; canvas?:boolean; onEditVideo?:()=>void; onCurrentVersion?:(version:AssetVersion|undefined)=>void; onJobStatus?:(status:string)=>void; onEnhance?:(version:AssetVersion)=>void; onUpscale?:(version:AssetVersion)=>void; onReuse?:(patch:Partial<NovelAiDraftInput>)=>void; onPrecise?:(version:AssetVersion)=>void; onUseImage?:(version:AssetVersion,action:'img2img'|'infill')=>void; historySignal?:number; initialVersionId?:string;previewVisible?:boolean;relatedAssetIds?:string[];historyVisible?:boolean;onHistoryVisibilityChange?:(visible:boolean)=>void }) {
+export function CreativeResults({ activeTool,pinnedVersion,draft, host='workbench', onlyJob=false, taskDetail=false, disabled = false, dock = false, canvas=false, onEditVideo, onCurrentVersion, onJobStatus, onEnhance, onUpscale, onReuse, onPrecise, onUseImage, historySignal=0, initialVersionId,previewVisible=true,relatedAssetIds,historyVisible,onHistoryVisibilityChange }: { activeTool?:'enhance'|'upscale';pinnedVersion?:AssetVersion; draft: CreativeDraft; host?:'workbench'|'task'; onlyJob?:boolean; taskDetail?:boolean; disabled?: boolean; dock?:boolean; canvas?:boolean; onEditVideo?:()=>void; onCurrentVersion?:(version:AssetVersion|undefined)=>void; onJobStatus?:(status:string)=>void; onEnhance?:(version:AssetVersion)=>void; onUpscale?:(version:AssetVersion)=>void; onReuse?:(patch:Partial<NovelAiDraftInput>)=>void; onPrecise?:(version:AssetVersion)=>void; onUseImage?:(version:AssetVersion,action:'img2img'|'infill')=>void; historySignal?:number; initialVersionId?:string;previewVisible?:boolean;relatedAssetIds?:string[];historyVisible?:boolean;onHistoryVisibilityChange?:(visible:boolean)=>void }) {
   const router = useRouter();
   const { width,height,fontScale } = useWindowDimensions();
   const [bounds,setBounds]=useState({width,height:height*0.65});
@@ -51,6 +52,7 @@ export function CreativeResults({ draft, host='workbench', onlyJob=false, taskDe
   const [processing,setProcessing]=useState(false),[more,setMore]=useState(false),[localHistory,setLocalHistory]=useState(false);
   const history=historyVisible??localHistory;
 
+  const [inspect,setInspect]=useState<AssetVersion>();
   const [browse,setBrowse]=useState(false);
   const strip=canvas&&history&&draft.provider_id==='novelai';
   const previewHeight=bounds.height-(strip?(bounds.height<380?100:122):0);
@@ -93,7 +95,7 @@ export function CreativeResults({ draft, host='workbench', onlyJob=false, taskDe
     }).catch(()=>{if(active)setReadError('所选结果读取失败，请重新选择');});
     return()=>{active=false;};
   },[preferredId,previewVisible,assetKey,onlyJob,draft.job_id,versions.find(v=>v.id===preferredId)?.state]);
-  const current=versions.find(v=>v.id===preferredId)??(selectedVersion&&selectedVersion.id===preferredId&&historyScope.assetIds.includes(selectedVersion.assetId)&&(!onlyJob||selectedVersion.recipe.jobId===draft.job_id)?selectedVersion:undefined);
+  const current=pinnedVersion?(versions.find(v=>v.id===pinnedVersion.id)??pinnedVersion):versions.find(v=>v.id===preferredId)??(selectedVersion&&selectedVersion.id===preferredId&&historyScope.assetIds.includes(selectedVersion.assetId)&&(!onlyJob||selectedVersion.recipe.jobId===draft.job_id)?selectedVersion:undefined);
   useEffect(()=>{
     if(!previewVisible)return;
     let active=true,reading=false;setExporting(undefined);setDelivery(undefined);setNotice('');setSaveRequested(false);
@@ -165,8 +167,8 @@ export function CreativeResults({ draft, host='workbench', onlyJob=false, taskDe
     }).catch(()=>undefined);
     return()=>{active=false;};
   },[current?.id,assetKey,onlyJob,draft.job_id,previewVisible,image]);
-  const older=neighbors?.id===current?.id&&neighbors?.older?.state==='AVAILABLE'?neighbors.older:undefined;
-  const newer=neighbors?.id===current?.id&&neighbors?.newer?.state==='AVAILABLE'?neighbors.newer:undefined;
+  const older=!activeTool&&neighbors?.id===current?.id&&neighbors?.older?.state==='AVAILABLE'?neighbors.older:undefined;
+  const newer=!activeTool&&neighbors?.id===current?.id&&neighbors?.newer?.state==='AVAILABLE'?neighbors.newer:undefined;
   const selectNeighbor=(version:AssetVersion)=>{setSelectedVersion(version);setSelected(version.id);};
   const toggleHistoryLock=()=>setHistoryLocked(value=>!value);
   const exportHistory=async(rows:AssetVersion[])=>{
@@ -206,16 +208,16 @@ export function CreativeResults({ draft, host='workbench', onlyJob=false, taskDe
   </View>;
   const canvasContent=<View style={{flex:1,minHeight:0,minWidth:0,paddingHorizontal:8}}>
 
-    {current?<>{(!minimalChrome || !image)?<View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}><Text style={{fontSize:11,color:COLORS.textMuted,flex:1}}>{dimensions?.width?`${dimensions.width} × ${dimensions.height} · `:''}v{current.versionNo}{!image&&current.recipe.workflow?` · ${String((current.recipe.workflow as {title?:string;id?:string}).title??(current.recipe.workflow as {id?:string}).id??'')}`:''}{current.recipe.jobId!==draft.job_id?' · 历史结果':''}</Text><View style={{flexDirection:'row'}}>
+    {current?<>{(!minimalChrome || !image)?<View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}><Text style={{fontSize:11,color:COLORS.textMuted,flex:1}}>{!activeTool&&dimensions?.width?`${dimensions.width} × ${dimensions.height} · `:''}v{current.versionNo}{!image&&current.recipe.workflow?` · ${String((current.recipe.workflow as {title?:string;id?:string}).title??(current.recipe.workflow as {id?:string}).id??'')}`:''}{current.recipe.jobId!==draft.job_id?' · 历史结果':''}</Text><View style={{flexDirection:'row'}}>
       {!image?<><TextAction label="调整后再生成" onPress={()=>onEditVideo?.()} disabled={!onEditVideo}/><IconAction label={videoSaved?'已保存到系统相册':videoSaving?'正在保存到系统相册':'保存视频到系统相册'} icon="download" selected={videoSaved} disabled={unavailable||videoSaved||videoSaving} onPress={saveVideo}/></>:<IconAction label={delivery?.status==='EXPORTED'?'已保存到系统相册':'保存图片到系统相册'} icon="download" selected={delivery?.status==='EXPORTED'} disabled={unavailable} onPress={()=>void work(async()=>{setSaveRequested(true);await exportCreativeVersion(current.id);setExporting({versionId:current.id,generation:1});})} />}
-      {onEnhance?<IconAction label="增强图片" icon="auto_awesome" disabled={unavailable} onPress={()=>onEnhance(current)} />:null}
-      {onUpscale?<IconAction label="清晰放大 2×" icon="zoom_in" disabled={unavailable} onPress={()=>onUpscale(current)} />:null}
+      {onEnhance?<IconAction label="增强图片" icon="auto_awesome" selected={activeTool==='enhance'} disabled={unavailable} onPress={()=>onEnhance(current)} />:null}
+      {onUpscale?<UpscaleButton selected={activeTool==='upscale'} disabled={unavailable} onPress={()=>onUpscale(current)} />:null}
       {draft.shot_id?<IconAction label="用于此镜头" icon="image" disabled={unavailable} onPress={apply} />:null}
-      <IconAction label="更多成果操作" icon="filter_list" onPress={()=>setMore(true)} />
+      <IconAction label="更多成果操作" icon="more_horiz" disabled={!!activeTool} onPress={()=>setMore(true)} />
     </View></View>:null}
-    {current.state==='AVAILABLE' && current.relativePath?image?<View testID="result-image-stage" style={{flex:1,minHeight:0,marginVertical:6,borderRadius:12,overflow:'hidden',backgroundColor:COLORS.surfaceRaised}}><ZoomableImage uri={`${FileSystem.documentDirectory}${current.relativePath}`} identity={current.id} label={`当前图片，版本 ${current.versionNo}`} onOpen={()=>setFullScreen(true)} onLongPress={()=>setMore(true)} onPrevious={newer?()=>selectNeighbor(newer):undefined} onNext={older?()=>selectNeighbor(older):undefined} originalUri={original?`${FileSystem.documentDirectory}${original.relativePath}`:undefined} showOriginal={showingOriginal}/>{original?<View testID="result-compare-overlay" style={{position:'absolute',right:10,bottom:10}}><HoldToCompare active={showingOriginal} onChange={held=>setHeldOriginal(held?current.id:undefined)} /></View>:null}</View>:<View testID="result-video-stage" style={{flex:1,minHeight:0,overflow:'hidden',borderRadius:8}}><VideoPlayer source={`${FileSystem.documentDirectory}${current.relativePath}`} /></View>:<Text style={s.muted}>原文件尚不可用，请在素材详情中恢复。</Text>}
+    {current.state==='AVAILABLE' && current.relativePath?image?<View testID="result-image-stage" style={{flex:1,minHeight:0,marginVertical:6,borderRadius:12,overflow:'hidden',backgroundColor:COLORS.surfaceRaised}}><ZoomableImage uri={`${FileSystem.documentDirectory}${current.relativePath}`} identity={current.id} label={`当前图片，版本 ${current.versionNo}`} onOpen={()=>setFullScreen(true)} onLongPress={activeTool?undefined:()=>setMore(true)} onPrevious={newer?()=>selectNeighbor(newer):undefined} onNext={older?()=>selectNeighbor(older):undefined} originalUri={original?`${FileSystem.documentDirectory}${original.relativePath}`:undefined} showOriginal={showingOriginal}/>{original?<View testID="result-compare-overlay" style={{position:'absolute',right:10,bottom:10}}><HoldToCompare active={showingOriginal} onChange={held=>setHeldOriginal(held?current.id:undefined)} /></View>:null}</View>:<View testID="result-video-stage" style={{flex:1,minHeight:0,overflow:'hidden',borderRadius:8}}><VideoPlayer source={`${FileSystem.documentDirectory}${current.relativePath}`} /></View>:<Text style={s.muted}>原文件尚不可用，请在素材详情中恢复。</Text>}
     {!image && versions.length>1?<TextAction label={`版本历史 · ${versions.length}`} onPress={()=>setHistory(true)}/>:null}
-    {image && !minimalChrome?<View testID="image-seed-row" style={{height:Math.max(32,Math.ceil(16*fontScale)+10),flexDirection:'row',alignItems:'center',gap:6}}>
+    {image && !minimalChrome&&!activeTool?<View testID="image-seed-row" style={{height:Math.max(32,Math.ceil(16*fontScale)+10),flexDirection:'row',alignItems:'center',gap:6}}>
       <Text numberOfLines={1} selectable style={{flexShrink:1,fontSize:11,lineHeight:16,color:COLORS.textMuted}}>Seed {currentInfo?.seed??'未记录'}</Text>
       {onReuse && currentInfo?.seed!==undefined?<Pressable accessibilityRole="button" accessibilityLabel="复用 Seed" accessibilityState={{disabled:busy || disabled}} disabled={busy || disabled} onPress={()=>onReuse({seed:currentInfo.seed})} style={({pressed})=>({minHeight:28,paddingHorizontal:6,paddingVertical:4,justifyContent:'center',borderRadius:6,backgroundColor:pressed?COLORS.primarySoft:'transparent',opacity:busy || disabled?0.4:1})}><Text style={{fontSize:11,lineHeight:16,color:COLORS.primaryActive}}>复用 Seed</Text></Pressable>:null}
     </View>:null}
@@ -238,8 +240,17 @@ export function CreativeResults({ draft, host='workbench', onlyJob=false, taskDe
     </View>:dock?<ScrollView contentContainerStyle={{padding:16,gap:12}}>{content}</ScrollView>:content}
     {!canvas?actions:null}
     {processing && current?<ImageProcessingSheet version={current} projectId={draft.project_id??undefined} shotId={draft.shot_id??undefined} replace={host==='workbench'} onClose={()=>setProcessing(false)} />:null}
-    {more?<ParameterSheet title="成果操作" onClose={()=>setMore(false)}>
-      {canvas && current && image?<ImageMetadataPanel key={current.id} version={current} label="图片信息" onReuse={reuse} />:null}
+    {inspect?<MetadataSheet version={inspect} onClose={()=>setInspect(undefined)} onReuse={reuse}/>:null}
+    {more&&canvas&&current&&image?<ImageResultActions key={current.id} version={current} draft={draft} unavailable={unavailable}
+      close={()=>setMore(false)}
+      precise={onPrecise?()=>{setMore(false);onPrecise(current);}:undefined}
+      generate={()=>{setMore(false);if(onUseImage)onUseImage(current,'img2img');else void work(()=>continueWith(false,'img2img'));}}
+      paint={()=>{setMore(false);if(onUseImage)onUseImage(current,'infill');else void work(()=>continueWith(false,'infill'));}}
+      video={()=>{setMore(false);void work(()=>continueWith(true));}}
+      compare={versions.length>1?()=>{setMore(false);setComparing(true);}:undefined}
+      info={()=>{setMore(false);setInspect(current);}}
+      asset={()=>{setMore(false);router.push({pathname:'/creative-asset/[id]',params:{id:current.assetId,versionId:current.id,...(draft.project_id?{projectId:draft.project_id}:{})}});}}/>
+    :more?<ParameterSheet title="成果操作" onClose={()=>setMore(false)}>
       {draft.provider_id==='autodl'&&onlyJob?<><TextAction label={videoSaved?'已保存到系统相册':videoSaving?'正在保存到系统相册':'保存视频到系统相册'} disabled={!current||unavailable||videoSaved||videoSaving} onPress={()=>{setMore(false);saveVideo();}}/>{draft.shot_id?<TextAction label="用于此镜头" disabled={unavailable} onPress={apply}/>:null}<TextAction label="查看本轮任务" onPress={()=>{setMore(false);router.push({pathname:'/creative-task/[id]',params:{id:draft.job_id!,returnToWorkbench:'1'}});}}/></>:null}
       {versions.length>1?<TextAction label="比较版本与参数" onPress={()=>{setMore(false);setComparing(true);}} />:null}
       {canvas && versions.length>1?<TextAction label={`版本历史 · ${versions.length}${paged.next?'+':''}`} onPress={()=>{setMore(false);setHistory(true);}} />:null}

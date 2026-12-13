@@ -5,7 +5,7 @@ jest.mock('./taskRecovery',()=>({unknownTaskReviewed:async()=>mockReviewed}));
 let mockReviewed=false;
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { Alert, Modal, NativeModules, StyleSheet, TextInput } from 'react-native';
+import { Alert, Image, Modal, NativeModules, StyleSheet, TextInput } from 'react-native';
 import { ImageDraftScreen } from './ImageDraftScreen';
 import { defaultNovelAiDraft } from './novelAiProtocol';
 import { createEnhanceInput } from './novelAiEnhancement';
@@ -148,14 +148,19 @@ test('Enhance keeps its prompt separate while ordinary settings persist to the m
     const resultsType = require('./CreativeResults').CreativeResults;
     await act(async () => { tree.root.findByType(resultsType).props.onEnhance(source); });
     const prompt = () => tree.root.findAllByType(TextInput).find(n => n.props.accessibilityLabel === '图片提示词')!;
-    expect(prompt().props.value).toBe('original image');
-    act(() => prompt().props.onChangeText('enhanced original'));
+    expect(prompt()).toBeUndefined();
+    act(()=>button(tree,'展开画面编辑').props.onPress());
+    const editor=()=>tree.root.findByType(require('./NovelAiPromptEditor').NovelAiPromptEditor);
+    expect(editor().props.input.prompt).toBe('original image');
+    act(()=>editor().props.update({prompt:'enhanced original'}));
+    expect(editor().props.input.prompt).toBe('enhanced original');
+    act(()=>editor().props.onClose());
+    act(()=>button(tree,'关闭增强').props.onPress());
     act(() => button(tree, '生成设置').props.onPress());
     expect(tree.root.findAllByType(resultsType)).toHaveLength(1);
     expect(tree.root.findByType(require('./NovelAiSettings').NovelAiSettings).props.input.enhancement).toBeNull();
     act(() => button(tree, 'Medium').props.onPress());
     act(() => button(tree, '关闭生成设置').props.onPress());
-    act(() => button(tree, '关闭增强').props.onPress());
     expect(prompt().props.value).toBe('my next scene');
     await act(async () => jest.advanceTimersByTime(650));
     expect(JSON.parse(mockDraft.input_json)).toMatchObject({effort:'medium',prompt:'my next scene',enhancement:null});
@@ -187,15 +192,25 @@ test('Enhance panel edits scale, magnitude and advanced parameters before direct
   try {
     await act(async()=>{tree=create(<ImageDraftScreen id="d" />);});
     expect(button(tree,'Max').props.accessibilityState.checked).toBe(true);
-    expect(require('react-native').StyleSheet.flatten(tree.root.findByProps({testID:'image-processing-overlay'}).props.style).position).toBe('absolute');
+    const panel=()=>StyleSheet.flatten(tree.root.findByProps({testID:'image-processing-panel'}).props.style);
+    const canvas=()=>StyleSheet.flatten(tree.root.findByProps({testID:'image-workbench-canvas'}).props.style);
+    expect(canvas().bottom).toBe(panel().height);
+    const height=panel().height;
+    expect(height).toBeGreaterThan(0);
     act(()=>button(tree,'1.5×').props.onPress());
-    act(()=>button(tree,'5').props.onPress());
+    const magnitude=tree.root.findByProps({accessibilityLabel:'变化幅度 滑块'});
+    act(()=>magnitude.props.onAccessibilityAction({nativeEvent:{actionName:'increment'}}));
+    act(()=>magnitude.props.onAccessibilityAction({nativeEvent:{actionName:'increment'}}));
+    expect(magnitude.props.accessibilityValue.now).toBe(5);
     expect(JSON.stringify(tree.toJSON())).toContain('1280');
     act(()=>button(tree,'高级设置').props.onPress());
-    const strength=tree.root.findAllByType(TextInput).find(n=>n.props.accessibilityLabel==='Strength（0.01–0.99）')!;
+    expect(panel().height).toBe(height);
+    const strength=tree.root.findAllByType(TextInput).find(n=>n.props.accessibilityLabel==='强度（0.01–0.99）')!;
     act(()=>strength.props.onChangeText('0.35'));
-    const noise=tree.root.findAllByType(TextInput).find(n=>n.props.accessibilityLabel==='Noise（0–0.99）')!;
+    const noise=tree.root.findAllByType(TextInput).find(n=>n.props.accessibilityLabel==='噪声（0–0.99）')!;
     act(()=>noise.props.onChangeText('0.05'));
+    act(()=>button(tree,'基础设置').props.onPress());
+    expect(tree.root.findByProps({accessibilityLabel:'变化幅度 滑块'}).props.accessibilityValue.text).toBe('自定义');
     expect(mockPrepare).not.toHaveBeenCalled();
     await act(async()=>button(tree,'增强图片').props.onPress());
     expect(mockPreparedInput).toMatchObject({enhancement:{scale:'1.5'},enhance:false,width:1280,height:1856,strength:0.35,noise:0.05,samples:1});
@@ -346,4 +361,25 @@ test('legacy empty source routes straight to repair without submitting',async()=
   expect(mockPrepare).not.toHaveBeenCalled();
   expect(JSON.stringify(tree.toJSON())).not.toContain('底图或蒙版原件待恢复');
  }finally{act(()=>tree?.unmount());}
+});
+
+test.each([[832,1216,false],[3000,2000,true]] as const)('2x checks actual file size %i by %i before creating any draft',async(width,height,blocked)=>{
+ const read=jest.spyOn(Image,'getSize').mockImplementation(((_uri:string,ok:(w:number,h:number)=>void)=>ok(width,height)) as any);
+ let tree!:ReturnType<typeof create>;
+ try{
+   await act(async()=>{tree=create(<ImageDraftScreen id="d"/>);});
+   const results=()=>tree.root.findByType(require('./CreativeResults').CreativeResults);
+   const source={id:'v2',versionNo:2,relativePath:'v2.png',state:'AVAILABLE'};
+   await act(async()=>results().props.onUpscale(source));
+   expect(results().props.pinnedVersion.id).toBe('v2');
+   expect(JSON.stringify(tree.toJSON())).toContain(String(width*2));
+   if(blocked){
+     expect(button(tree,'放大 2×').props.disabled).toBe(true);
+     await act(async()=>button(tree,'放大 2×').props.onPress());
+   }
+   expect(mockPrepare).not.toHaveBeenCalled();
+   expect(mockExecute).not.toHaveBeenCalled();
+   act(()=>button(tree,'取消').props.onPress());
+   expect(results().props.pinnedVersion).toBeUndefined();
+ }finally{act(()=>tree?.unmount());read.mockRestore();}
 });

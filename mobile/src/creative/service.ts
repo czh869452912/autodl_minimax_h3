@@ -71,6 +71,8 @@ export function createCreativeService(db: AppDatabase, deps = { id: createId, no
     creationRecordPage: (options?:CreationQuery) => readCreationRecordPage(db,options),
     creationRecords: (options?:CreationQuery) => readCreationRecords(db,options),
     draftInputs: (id: string) => readDraftInputs(db, id),
+    submittedDraftForJob: (jobId:string) => db.getFirstAsync<import('./drafts').CreativeDraft>(
+      "SELECT * FROM creative_generation_drafts WHERE job_id=? AND state='SUBMITTED' AND provider_id='novelai' LIMIT 1",jobId),
     drafts: (projectId?: string) => db.getAllAsync<import('./drafts').CreativeDraft>("SELECT d.*,EXISTS(SELECT 1 FROM creative_draft_inputs i WHERE i.draft_id=d.id) AS has_inputs FROM creative_generation_drafts d WHERE (? IS NULL OR project_id=?) AND state!='DISCARDED' ORDER BY updated_at DESC,id DESC LIMIT 100", projectId ?? null, projectId ?? null),
     async projects(archived = false): Promise<CreativeProject[]> { return (await db.getAllAsync<Row>(`SELECT p.*,
       (SELECT count(*) FROM creative_shots WHERE project_id=p.id AND deleted_at IS NULL) shot_count,
