@@ -99,7 +99,7 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
   },[draft?.id,draft?.state,draft?.input_json]);
   const closePanel=useCallback(()=>{
     if(picking){setPicking(undefined);return true;}
-    if(assist){setAssist(false);return true;}
+    if(assist){Keyboard.dismiss();setAssist(false);return true;}
     if(historyOpen){Keyboard.dismiss();setHistoryOpen(false);return true;}
     if(importing){setImporting(undefined);return true;}
     if(settings){Keyboard.dismiss();setSettings(false);return true;}
@@ -108,7 +108,7 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
     return false;
   },[picking,assist,historyOpen,editor,settings,processing,exitTool,importing]);
   useFocusEffect(useCallback(()=>{const sub=BackHandler.addEventListener('hardwareBackPress',closePanel);return()=>sub.remove();},[closePanel]));
-  usePreventRemove(dirty || busy || saving || Boolean(settings || processing || editor || historyOpen),({data})=>{
+  usePreventRemove(dirty || busy || saving || Boolean(settings || processing || editor || historyOpen || assist),({data})=>{
     if(closePanel())return;
     if(lock.current){Alert.alert('操作进行中','请等待保存或提交完成。');return;}
     Alert.alert('修改尚未保存','是否放弃本次未保存修改？',[{text:'继续编辑',style:'cancel'},{text:'放弃并离开',style:'destructive',onPress:()=>navigation.dispatch(data.action)}]);
@@ -148,7 +148,7 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
   };
   const closeProcessing=exitTool;
   const closeSettings=()=>{Keyboard.dismiss();setSettings(false);};
-  const openAssist=()=>{Keyboard.dismiss();setHistoryOpen(false);setSettings(false);setEditor(undefined);setAssist(true);};
+  const openAssist=()=>{Keyboard.dismiss();setHistoryOpen(false);setSettings(false);setFocusPrompt(false);setUndoInput(undefined);setAssist(true);};
   const openEditor=(tab:string)=>{setHistoryOpen(false);setAssist(false);setSettings(false);setEditor(tab);};
   const changeHistory=useCallback((open:boolean)=>{Keyboard.dismiss();if(open){setAssist(false);setSettings(false);setEditor(undefined);}setHistoryOpen(open);},[]);
   const showVersion=useCallback((version:AssetVersion|undefined)=>{
@@ -282,7 +282,7 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
     <WorkbenchScope draft={draft} />
     <View style={keyboardVisible?{display:'none'}:undefined}><NovelAiUsageBar onUsage={setPricingUsage} inline refreshKey={`${(resultDraft??draft)?.job_id??''}:${['SUCCEEDED','PARTIAL_SUCCEEDED','FAILED','CANCELLED','UNKNOWN'].includes(jobStatus)?jobStatus:''}`} /></View>
     <View onLayout={event=>{setBounds(event.nativeEvent.layout);if(!Keyboard.isVisible()&&!TextInput.State.currentlyFocusedInput())setCanvasHeight(event.nativeEvent.layout.height);}} style={{flex:1,minHeight:0,overflow:'hidden',flexDirection:processing&&layout.sideBySide?'row':'column'}}>
-      <View testID="image-workbench-canvas" style={showTool?{position:'absolute',left:0,top:0,right:layout.sideBySide?layout.panelWidth:0,bottom:layout.sideBySide?0:toolHeight}:historyOpen||processing?{flex:1,minHeight:0,minWidth:0}:{height:canvasHeight??bounds.height,minWidth:0,paddingBottom:60}}>{draft?<CreativeResults draft={resultDraft??draft} activeTool={processing} pinnedVersion={processing?processingSource:undefined} initialVersionId={processing&&!processingSource?enhanceInput?.sourceVersionId??undefined:undefined} canvas disabled={busy || saving || pending} onCurrentVersion={showVersion} onJobStatus={setJobStatus} onEnhance={version=>void openProcessing(version,'enhance')} onUpscale={version=>void openProcessing(version,'upscale')} onPrecise={editable&&input?.model.startsWith('nai-diffusion-5')&&input.action!=='infill'?version=>{closeProcessing();choose(version.id,'precise');openEditor('references');}:undefined} onReuse={editable?reuse:undefined} onUseImage={editable?((version,action)=>{
+      <View testID="image-workbench-canvas" style={assist&&!layout.sideBySide&&!keyboardVisible?{height:bounds.height*0.40}:showTool?{position:'absolute',left:0,top:0,right:layout.sideBySide?layout.panelWidth:0,bottom:layout.sideBySide?0:toolHeight}:historyOpen||processing?{flex:1,minHeight:0,minWidth:0}:{height:canvasHeight??bounds.height,minWidth:0,paddingBottom:60}}>{draft?<CreativeResults draft={resultDraft??draft} activeTool={processing} pinnedVersion={processing?processingSource:undefined} initialVersionId={processing&&!processingSource?enhanceInput?.sourceVersionId??undefined:undefined} canvas disabled={busy || saving || pending} onCurrentVersion={showVersion} onJobStatus={setJobStatus} onEnhance={version=>void openProcessing(version,'enhance')} onUpscale={version=>void openProcessing(version,'upscale')} onPrecise={editable&&input?.model.startsWith('nai-diffusion-5')&&input.action!=='infill'?version=>{closeProcessing();choose(version.id,'precise');openEditor('references');}:undefined} onReuse={editable?reuse:undefined} onUseImage={editable?((version,action)=>{
         if(action==='infill'){
           if(input?.model==='nai-diffusion-5-curated'){setError('局部重绘需要切换到 V5 Full');return;}
           if(version.relativePath)setPainting({id:version.id,uri:FileSystem.documentDirectory+version.relativePath});
@@ -290,8 +290,10 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
         }
         closeProcessing();choose(version.id,'source');openEditor('references');
       }):undefined} historyVisible={historyOpen} onHistoryVisibilityChange={changeHistory} />:null}</View>
-      {activeInput && !historyOpen && (!processing||editor||settings||assist)?<ImageEditorDrawer fill={assist||settings||keyboardVisible} expanded={Boolean(settings||editor||assist)} height={bounds.height} wide={layout.sideBySide} onExpand={()=>{if(!settings&&!editor&&!assist)openEditor('prompt');}} onCollapse={()=>{Keyboard.dismiss();setEditor(undefined);setSettings(false);setAssist(false);}} summary={<View style={c.promptRow}><TextInput accessibilityLabel="图片提示词" placeholder="描述画面…" placeholderTextColor={COLORS.textMuted} value={activeInput.prompt} onChangeText={prompt=>updateActive({prompt})} editable={editable} onFocus={()=>{setFocusPrompt(true);openEditor('prompt');}} style={[c.prompt,{height:40,minHeight:32}]} /><IconAction label="提示词助手" icon="smart_toy" disabled={!editable} onPress={openAssist}/></View>}>
-        {assist?<PromptAssistSheet sessionId={`image:${initialId}`} workspaceId={`image:${draft?.target_asset_id??initialId}`} image={activeInput} prompt={activeInput.prompt} kind="image" disabled={!editable} onApply={prompt=>{setUndoInput(activeInput);updateActive({prompt});}} onApplyPatch={patch=>{setUndoInput(activeInput);updateActive(patch);}} onClose={()=>setAssist(false)}/>:settings?<NovelAiSettings inline input={input!} update={update} editable={editable} onClose={closeSettings} />:<NovelAiPromptEditor onEditingChunk={setChunkEditing} referenceIssue={block} focusPrompt={focusPrompt} onAssist={openAssist} inline input={activeInput} update={updateActive} editable={editable} tab={editor??'prompt'} setTab={next=>{Keyboard.dismiss();setFocusPrompt(false);setEditor(next);}} onClose={()=>{Keyboard.dismiss();setEditor(undefined);}} references={processing==='enhance'?<Text style={s.muted}>使用当前增强原图</Text>:references} />}
+      {activeInput && !historyOpen && (!processing||editor||settings||assist)?<ImageEditorDrawer halfRatio={assist?0.60:0.70} fill={settings||keyboardVisible||assist&&layout.sideBySide} expanded={Boolean(settings||editor||assist)} height={bounds.height} wide={layout.sideBySide} onExpand={()=>{if(!settings&&!editor&&!assist)openEditor('prompt');}} onCollapse={()=>{Keyboard.dismiss();if(!assist)setEditor(undefined);setSettings(false);setAssist(false);}} summary={<View style={c.promptRow}><TextInput accessibilityLabel="图片提示词" placeholder="描述画面…" placeholderTextColor={COLORS.textMuted} value={activeInput.prompt} onChangeText={prompt=>updateActive({prompt})} editable={editable} onFocus={()=>{setFocusPrompt(true);openEditor('prompt');}} style={[c.prompt,{height:40,minHeight:32}]} /><IconAction label="提示词助手" icon="smart_toy" disabled={!editable} onPress={openAssist}/></View>}>
+        {assist?<PromptAssistSheet sessionId={processing==='enhance'?`enhance:${initialId}:${activeInput.sourceVersionId}`:`image:${initialId}`} workspaceId={processing==='enhance'?`enhance:${initialId}:${activeInput.sourceVersionId}`:`image:${draft?.target_asset_id??initialId}`} image={activeInput} prompt={activeInput.prompt} kind="image" disabled={!editable} onApply={prompt=>updateActive({prompt})} onApplyPatch={updateActive} onClose={()=>{Keyboard.dismiss();setAssist(false);}}/>:null}
+        {settings?<NovelAiSettings inline input={input!} update={update} editable={editable} onClose={closeSettings} />:null}
+        {!settings&&editor?<View style={assist?{display:'none'}:{flex:1,minHeight:0}}><NovelAiPromptEditor onEditingChunk={setChunkEditing} referenceIssue={block} focusPrompt={focusPrompt} onAssist={openAssist} inline input={activeInput} update={updateActive} editable={editable} tab={editor??'prompt'} setTab={next=>{Keyboard.dismiss();setFocusPrompt(false);setEditor(next);}} onClose={()=>{Keyboard.dismiss();setEditor(undefined);}} references={processing==='enhance'?<Text style={s.muted}>使用当前增强原图</Text>:references} /></View>:null}
       </ImageEditorDrawer>:null}
       {showTool?<ScrollView keyboardShouldPersistTaps="handled" testID="image-processing-panel"
         style={[c.toolPanel,layout.sideBySide?{width:layout.panelWidth,top:0,borderLeftWidth:StyleSheet.hairlineWidth}:{left:0,height:toolHeight}]}>

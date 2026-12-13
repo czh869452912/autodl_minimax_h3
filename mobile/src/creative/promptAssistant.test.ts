@@ -1,5 +1,5 @@
 import {AIMessageChunk} from '@langchain/core/messages';
-import {streamPromptAssistant,proposalPatch,promptContext} from './promptAssistant';
+import {streamPromptAssistant,proposalPatch,promptContext,promptContextKey,promptHistory} from './promptAssistant';
 import {defaultNovelAiDraft} from './novelAiProtocol';
 const mockStream=jest.fn(),mockBind=jest.fn((_tools:any[])=>({stream:mockStream}));
 jest.mock('../agent/modelAdapter',()=>({getH3AgentConfigError:()=>null,createOpenAICompatibleModel:()=>({bindTools:mockBind})}));
@@ -46,4 +46,30 @@ test('records provider reasoning before replies without leaking it into answer t
  const events=jest.fn();const result=await streamPromptAssistant(context,[],new AbortController().signal,jest.fn(),jest.fn(),jest.fn(),events);
  expect(events.mock.calls.map(([a])=>a.kind)).toEqual(['reasoning','text']);
  expect(result.content).toBe('建议保留构图');
+});
+
+test('reference identity invalidates stale proposals without sending local identifiers',()=>{
+ const image={...context.image,sourceVersionId:'asset-private',preciseReferences:[{versionId:'ref-private',type:'style' as const,strength:1,sameOutfit:false}]};
+ const key=promptContextKey({...context,image});
+ expect(promptContextKey({...context,image:{...image,sourceVersionId:'different'}})).not.toBe(key);
+ expect(promptContextKey({...context,image:{...image,preciseReferences:[{...image.preciseReferences[0],versionId:'other'}]}})).not.toBe(key);
+ expect(JSON.stringify(promptContext({...context,image}))).not.toContain('private');
+ expect(key).not.toContain('cabin');
+});
+test('failed turns, event payloads and stale suggestions are excluded from followup instructions',()=>{
+ const rows=promptHistory([{id:'u',role:'user',content:'failed request'},
+  {role:'assistant',content:'partial',run:{id:'r',startedAt:1,status:'failed',messageIds:[],userMessageId:'u',tools:[]}},
+  {role:'user',content:'audit data',event:'applied'},
+  {role:'assistant',content:'summary',base:'old',proposal:{summary:'a',prompt:'obsolete'}},
+  {role:'user',content:'next'}],'current');
+ expect(rows.map(m=>m.content)).toEqual(['summary','next']);
+});
+test('tool contracts expose only fields and tools available to the selected workflow',async()=>{
+ for(const draft of [{kind:'video' as const,prompt:'cam'},{...context,image:{...context.image,effort:'medium' as const}}]){
+  mockStream.mockResolvedValueOnce(chunks([new AIMessageChunk({content:'ok'})]));
+  await streamPromptAssistant(draft,[{role:'user',content:'edit'}],new AbortController().signal,jest.fn(),jest.fn());
+  const tools=mockBind.mock.calls.at(-1)![0];
+  expect(JSON.stringify(tools[0].function.parameters)).not.toContain('negative');
+  if(draft.kind==='video')expect(tools).toHaveLength(2);
+ }
 });

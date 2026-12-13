@@ -30,3 +30,16 @@ test('retains history beyond the model window with stable IDs and interrupts unf
   await writePromptSession('interrupted',[{role:'assistant',content:'partial',run:{id:'r',userMessageId:'u',messageIds:[],startedAt:1,status:'running',tools:[{id:'t',name:'search_tags',startedAt:2,status:'running'}]}}]);
   expect((await readPromptSession('interrupted'))[0].run).toMatchObject({status:'interrupted',tools:[{status:'cancelled'}]});
 });
+
+test('an obsolete suggestion cannot break the whole discussion and legacy events stay out of chat',async()=>{
+ mockFiles.clear();
+ await writePromptSession('legacy',[]);
+ const path=[...mockFiles.keys()][0];
+ mockFiles.set(path,JSON.stringify([{role:'assistant',content:'old',proposal:{summary:123}},{role:'user',content:'已采用修改：{"prompt":"secret"}'},{role:'user',content:'intact'}]));
+ const result=await readPromptSession('legacy');
+ expect(result).toHaveLength(3);
+ expect(result[0].proposal).toBeUndefined();
+ expect(result[1].event).toEqual('applied');
+ expect(JSON.stringify(result)).not.toContain('secret');
+ expect(result[2].content).toBe('intact');
+});

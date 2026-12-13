@@ -35,7 +35,7 @@ export function TagCompletionProvider({children,docked=false}:{children:ReactNod
  // A new caret can render before the old lookup effect is cleaned up.
  const items=request?.chunks??(result&&result.request===request&&result.online===online?result.items:[]);
  const bar=enabled?<SuggestionRow request={request} items={items} online={online}
-   onToggle={()=>setOnline(!online)} onClose={()=>setEnabled(false)}
+   onToggle={()=>setOnline(!online)}
    onPick={tag=>{
     if(!request||live.current!==request)return;
     if(!request.chunks)rememberTag(tag);
@@ -67,9 +67,9 @@ function description(item:TagSuggestion){
 }
 type Browse={request:Request;anchor?:string;filter:string};
 
-function SuggestionRow({request,items,online,onToggle,onClose,onPick}:{
+function SuggestionRow({request,items,online,onToggle,onPick}:{
  request?:Request;items:TagSuggestion[];online:boolean;
- onToggle:()=>void;onClose:()=>void;onPick:(name:string)=>void;
+ onToggle:()=>void;onPick:(name:string)=>void;
 }){
  const {fontScale}=useWindowDimensions();
  const [available,setAvailable]=useState(0);
@@ -167,10 +167,6 @@ function SuggestionRow({request,items,online,onToggle,onClose,onPick}:{
        style={({pressed})=>[styles.action,pressed&&styles.pressed]}>
        <AppIcon name={expanded?'expand_more':'expand_less'} size={23} color={COLORS.primary}/>
      </Pressable>:null}
-     <Pressable accessibilityRole="button" accessibilityLabel="本次关闭标签补全"
-       onPress={onClose} style={({pressed})=>[styles.action,pressed&&styles.pressed]}>
-       <AppIcon name="close" size={17}/>
-     </Pressable>
    </View>
  </>;
 }

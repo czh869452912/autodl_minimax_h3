@@ -23,7 +23,7 @@ test('does not query while the native IME is composing',async()=>{
  NativeModules.AutoDLMedia.focusedInputCaret.mockResolvedValue({composing:true});let tree:any;
  try{act(()=>{tree=create(<TagCompletionProvider><WeightedPromptInput model="nai-diffusion-5-full" value="蓝头"/></TagCompletionProvider>);});const input=tree.root.findByType(TextInput);act(()=>{input.props.onFocus({});input.props.onSelectionChange({nativeEvent:{selection:{start:2,end:2}}});});await act(async()=>{await jest.advanceTimersByTimeAsync(600);});expect(localTags).not.toHaveBeenCalled();expect(officialTags).not.toHaveBeenCalled();}finally{act(()=>tree?.unmount());}
 });
-test('completion can be enabled again after closing the popup without remounting the editor',async()=>{
+test('only the editor toggle controls completion without a redundant close button',async()=>{
  let tree:any;
  try{
   act(()=>{tree=create(<TagCompletionProvider><TagCompletionToggle/><WeightedPromptInput model="nai-diffusion-5-full" value="blue ha"/></TagCompletionProvider>);});
@@ -31,7 +31,8 @@ test('completion can be enabled again after closing the popup without remounting
   const input=tree.root.findByType(TextInput);
   act(()=>{input.props.onFocus({});input.props.onSelectionChange({nativeEvent:{selection:{start:7,end:7}}});});
   await act(async()=>{await jest.advanceTimersByTimeAsync(150);});
-  act(()=>button('本次关闭标签补全').props.onPress());
+  expect(button('本次关闭标签补全')).toBeUndefined();
+  act(()=>button('标签补全').props.onPress());
   expect(button('标签补全').props.accessibilityState.checked).toBe(false);
   expect(button('补全标签 blue_hair')).toBeUndefined();
   act(()=>button('标签补全').props.onPress());

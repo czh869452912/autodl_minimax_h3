@@ -14,6 +14,13 @@ export function ImageEditorDrawer({expanded,height,halfRatio=0.70,wide=false,fil
   useEffect(()=>{let active=true;void AccessibilityInfo.isReduceMotionEnabled().then(v=>{if(active)setReduced(v);}).catch(()=>undefined);const sub=AccessibilityInfo.addEventListener('reduceMotionChanged',setReduced);return()=>{active=false;sub.remove();};},[]);
   useEffect(()=>{const id=extent.addListener(({value})=>{current.current=value;});return()=>extent.removeListener(id);},[extent]);
   const animate=(index:number)=>{snap.current=index||1;Animated.timing(extent,{toValue:drawerStops(live.current.height,live.current.halfRatio)[index&&live.current.fill?2:index],duration:live.current.reduced?0:220,easing:Easing.out(Easing.cubic),useNativeDriver:false}).start();};
+  const lastRatio=useRef(halfRatio),previousSnap=useRef(1);
+  useEffect(()=>{
+    if(halfRatio===lastRatio.current)return;
+    if(halfRatio<lastRatio.current){previousSnap.current=snap.current;snap.current=1;}
+    else snap.current=previousSnap.current;
+    lastRatio.current=halfRatio;
+  },[halfRatio]);
   useEffect(()=>{animate(expanded?snap.current:0);return()=>extent.stopAnimation();},[expanded,height,reduced,fill,halfRatio]);
   const pan=useMemo(()=>PanResponder.create({
     onMoveShouldSetPanResponder:(_,g)=>Math.abs(g.dy)>5&&Math.abs(g.dy)>Math.abs(g.dx),
