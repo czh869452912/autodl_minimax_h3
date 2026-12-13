@@ -149,3 +149,19 @@ test('image source and mask are atomically pinned to immutable versions across m
     expect(f.db.getAllSync('PRAGMA foreign_key_check')).toEqual([]);
   }finally{f.db.close();}
 });
+
+test('removing a reference commits both H3 prompt fields with the new media order',async()=>{
+ const f=await fixture();
+ try{
+   const input=videoInput('refs');
+   input.prompt='@image0 动起来';input.values.prompt=input.prompt;
+   const {draftId}=await f.execute({name:'draft.createVideo',payload:{input,imageVersionIds:[f.asset.versionId]}});
+   const payload={id:draftId,expectedRevision:0,prompt:'动起来',imageVersionIds:[],audioVersionIds:[]};
+   await expect(f.execute({name:'draft.replaceVideoMedia',payload:{...payload,imageVersionIds:['missing']}})).rejects.toThrow('DRAFT_INPUT_NOT_AVAILABLE');
+   expect(await f.service.draftInputs(draftId)).toHaveLength(1);
+   expect(JSON.parse((await f.service.draft(draftId))!.input_json)).toEqual(input);
+   await f.execute({name:'draft.replaceVideoMedia',payload});
+   expect(await f.service.draftInputs(draftId)).toHaveLength(0);
+   expect(JSON.parse((await f.service.draft(draftId))!.input_json)).toMatchObject({prompt:'动起来',values:{prompt:'动起来'}});
+ }finally{f.db.close();}
+});

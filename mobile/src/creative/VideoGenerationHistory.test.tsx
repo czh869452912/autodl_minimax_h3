@@ -13,11 +13,18 @@ const make=(id:string)=>({id,provider_id:'autodl',project_id:null,shot_id:null,t
 test('old selection survives new results and reopening; unfinished rounds are visible',async()=>{
  jest.useFakeTimers();let tree!:ReturnType<typeof create>;
  mockRows=[make('two'),make('one')];mockJobs={one:{id:'one',status:'SUCCEEDED',created_at:1,started_at:2,execution_duration:2},two:{id:'two',status:'RUNNING',created_at:3,started_at:4,execution_duration:null}};mockVersions=[{id:'v1',assetId:'asset',state:'AVAILABLE',recipe:{jobId:'one'}}];
- const render=()=> <VideoGenerationHistory draft={mockRows[0]} disabled={false} onLatestStatus={()=>{}}/>;
+ const render=(showStrip=true)=> <VideoGenerationHistory showStrip={showStrip} draft={mockRows[0]} disabled={false} onLatestStatus={()=>{}}/>;
  try{
   await act(async()=>{tree=create(render());});
   expect(tree.root.findByType(CreativeResults).props.draft.job_id).toBe('one');
   await act(async()=>tree.root.findAll(n=>n.props.accessibilityLabel==='查看第 1 轮视频'&&n.props.onPress)[0].props.onPress());
+  const player=tree.root.findByType(CreativeResults);
+  await act(async()=>tree.update(render(false)));
+  expect(tree.root.findAllByProps({testID:'video-rounds'})).toHaveLength(0);
+  expect(tree.root.findByType(CreativeResults)).toBe(player);
+  await act(async()=>tree.update(render(true)));
+  expect(tree.root.findAllByProps({testID:'video-rounds'}).length).toBeGreaterThan(0);
+  expect(tree.root.findByType(CreativeResults)).toBe(player);
   mockVersions.push({id:'v2',assetId:'asset',state:'AVAILABLE',recipe:{jobId:'two'}});mockJobs.two.status='SUCCEEDED';
   await act(async()=>jest.advanceTimersByTime(2500));
   expect(tree.root.findByType(CreativeResults).props.draft.job_id).toBe('one');

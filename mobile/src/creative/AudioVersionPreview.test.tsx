@@ -25,3 +25,24 @@ test('unmount tolerates a native player already released by the audio hook',asyn
  mockPause.mockImplementationOnce(()=>{throw new Error('Cannot use shared object that was already released');});
  expect(()=>act(()=>tree.unmount())).not.toThrow();
 });
+
+test('an explicit inline request plays once after verification, rerenders do not restart it',async()=>{
+ mockPlay.mockClear();mockVerify.mockResolvedValue({state:'AVAILABLE'});
+ let tree!:ReturnType<typeof create>;
+ const render=()=> <AudioVersionPreview version={version} request={{index:1,cancel:jest.fn()}}/>;
+ try{
+  await act(async()=>{tree=create(render());});
+  await act(async()=>tree.update(render()));
+  expect(mockPlay).toHaveBeenCalledTimes(1);
+ }finally{act(()=>tree?.unmount());}
+});
+
+test('failed verification never starts inline playback',async()=>{
+ mockPlay.mockClear();mockVerify.mockResolvedValue({state:'MISSING'});
+ let tree!:ReturnType<typeof create>;
+ try{
+  await act(async()=>{tree=create(<AudioVersionPreview version={version} request={{index:1,cancel:jest.fn()}}/>);});
+  expect(mockPlay).not.toHaveBeenCalled();
+  expect(tree.root.findAllByProps({accessibilityLabel:'试听失败，关闭提示'}).length).toBeGreaterThan(0);
+ }finally{act(()=>tree?.unmount());}
+});

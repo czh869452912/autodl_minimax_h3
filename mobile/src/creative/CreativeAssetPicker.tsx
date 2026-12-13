@@ -11,9 +11,11 @@ import { ListAction } from '../ui/ListPageUI';
 import { creativeUI as s } from './creativeUI';
 import { MediaPreview } from './MediaPreview';
 import { TextAction } from './WorkbenchUI';
+import { AppIcon } from '../ui/icons';
+import { AudioVersionPreview } from './AudioVersionPreview';
 import { COLORS } from '../ui/theme';
 
-export function CreativeAssetPicker({ kind, projectId, purpose, target, restrictToProject, onCreateReference, onChoose, onClose }: { kind: 'image' | 'video'|'audio'; projectId?: string;restrictToProject?:boolean;purpose?:'reference'|'source'|'mask'|'adopt'|'cover';target?:string; onCreateReference?:()=>Promise<void>; onChoose: (version: AssetVersion) => Promise<void>; onClose: () => void }) {
+export function CreativeAssetPicker({ kind, projectId, purpose, target, restrictToProject, onCreateReference, onChoose, onClose }: { kind: 'image' | 'video'|'audio'; projectId?: string;restrictToProject?:boolean;purpose?:'replace'|'reference'|'source'|'mask'|'adopt'|'cover';target?:string; onCreateReference?:()=>Promise<void>; onChoose: (version: AssetVersion) => Promise<void>; onClose: () => void }) {
   const focused=useIsFocused();
   const [items, setItems] = useState<Array<{ title: string; version: AssetVersion }>>([]);
   const [imported,setImported]=useState<{title:string;version:AssetVersion}>();
@@ -25,6 +27,7 @@ export function CreativeAssetPicker({ kind, projectId, purpose, target, restrict
   const [cursor, setCursor] = useState<{createdAt:number;id:string}>();
   const [next, setNext] = useState<{createdAt:number;id:string}>();
   const [loading, setLoading] = useState(true);
+  const [listening,setListening]=useState<string>();
   const [selected, setSelected] = useState<string>();
   const [search, setSearch] = useState('');
   const [retry,setRetry]=useState(0);
@@ -65,7 +68,8 @@ export function CreativeAssetPicker({ kind, projectId, purpose, target, restrict
     } catch (e) { setError(e instanceof Error ? e.message : '导入失败，请重试'); }
     finally { lock.current = false; setBusy(false); }
   };
-  const intent=purpose==='cover'?'设为项目封面':purpose==='mask'?'作为重绘遮罩':purpose==='source'?'作为图生图原图':purpose==='adopt'?'采用为镜头成果':purpose==='reference'?'加入参考素材':'';
+  useEffect(()=>{if(!focused||waiting||busy)setListening(undefined);},[focused,waiting,busy]);
+  const intent=purpose==='replace'?'替换参考素材':purpose==='cover'?'设为项目封面':purpose==='mask'?'作为重绘遮罩':purpose==='source'?'作为图生图原图':purpose==='adopt'?'采用为镜头成果':purpose==='reference'?'加入参考素材':'';
   const visibleItems = imported && !search ? [imported,...items.filter(item=>item.version.id!==imported.version.id)] : items;
   const chosen = visibleItems.find(item => item.version.id === selected);
   const confirm = () => {
@@ -82,11 +86,24 @@ export function CreativeAssetPicker({ kind, projectId, purpose, target, restrict
     {kind==='image'&&visibleItems.length>0?<TextAction label={adding?'收起新增素材':'新增素材'} disabled={busy} onPress={()=>setAdding(!adding)}/>:null}
     {(adding||(!search&&!visibleItems.length&&!waiting&&!error))&&onCreateReference ? <TextAction label="制作参考图" disabled={busy || waiting} onPress={()=>{if(lock.current)return;lock.current=true;setBusy(true);setError('');void onCreateReference().catch(e=>setError(e instanceof Error?e.message:'无法创建草稿')).finally(()=>{lock.current=false;setBusy(false);});}}/> : null}
     {kind === 'image' && (adding||(!search&&!visibleItems.length&&!waiting&&!error)) ? <TextAction label="从设备导入图片" disabled={busy || waiting} onPress={() => void importImage()} /> : null}
-    <Text style={s.muted}>{loading ? '正在读取素材…' : `点选画面后确认 · ${visibleItems.length} 个可用版本`}</Text>
+    <Text style={s.muted}>{loading ? '正在读取素材…' : `${kind==='audio'?'点名称选中，点播放键试听':'点选画面后确认'} · ${visibleItems.length} 个可用版本`}</Text>
     {error ? <View><Text accessibilityRole="alert" style={s.error}>{error}</Text><TextAction label="重新读取素材" disabled={busy||waiting} onPress={()=>setRetry(n=>n+1)}/></View> : null}
     </View>
-    <FlatList data={visibleItems} numColumns={2} keyExtractor={item => item.version.id} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 12 }} columnWrapperStyle={{ gap: 12 }}
-      renderItem={({ item: { title, version } }) => <Pressable accessibilityRole="button" accessibilityLabel={`选择 ${title} · 版本 ${version.versionNo}`} accessibilityState={{ selected: selected === version.id, disabled: busy || waiting }} disabled={busy || waiting} onPress={() => setSelected(version.id)} style={{ flex: 1, maxWidth: '50%', padding: 6, gap: 6, borderWidth: 2, borderColor: selected === version.id ? COLORS.primary : COLORS.border, borderRadius: 16 }}>
+    <FlatList data={visibleItems} numColumns={kind==='audio'?1:2} keyExtractor={item => item.version.id} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 12 }} columnWrapperStyle={kind==='audio'?undefined:{ gap: 12 }}
+      renderItem={({ item: { title, version }, index }) => kind==='audio'?<View style={{flexDirection:'row',alignItems:'center',gap:10,minHeight:64,paddingHorizontal:10,borderRadius:12,borderWidth:1,borderColor:selected===version.id?COLORS.primary:COLORS.border,backgroundColor:COLORS.surface}}>
+        <View style={{width:40,height:40,borderRadius:20,overflow:'hidden',backgroundColor:COLORS.primarySoft}}>
+          {listening===version.id&&focused&&!waiting&&!busy?<AudioVersionPreview key={version.id} version={version} request={{index:index+1,cancel:()=>setListening(undefined)}}/>:
+          <Pressable accessibilityRole="button" accessibilityLabel={'试听 '+title} disabled={busy||waiting} style={{flex:1,alignItems:'center',justifyContent:'center'}} onPress={()=>setListening(version.id)}>
+            <AppIcon name="play_arrow" color={COLORS.primary}/>
+          </Pressable>}
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel={`选择 ${title} · 版本 ${version.versionNo}`} accessibilityState={{selected:selected===version.id,disabled:busy||waiting}} disabled={busy||waiting}
+          onPress={()=>{if(listening!==version.id)setListening(undefined);setSelected(version.id);}} style={{flex:1,flexDirection:'row',alignItems:'center',minHeight:60}}>
+          <View style={{flex:1}}><Text numberOfLines={1} style={{fontSize:14,color:COLORS.text}}>{title}</Text>
+            <Text style={{fontSize:12,color:COLORS.textMuted}}>版本 {version.versionNo}</Text></View>
+          {selected===version.id?<AppIcon name="check" color={COLORS.primary} size={20}/>:null}
+        </Pressable>
+      </View>:<Pressable accessibilityRole="button" accessibilityLabel={`选择 ${title} · 版本 ${version.versionNo}`} accessibilityState={{ selected: selected === version.id, disabled: busy || waiting }} disabled={busy || waiting} onPress={() => setSelected(version.id)} style={{ flex: 1, maxWidth: '50%', padding: 6, gap: 6, borderWidth: 2, borderColor: selected === version.id ? COLORS.primary : COLORS.border, borderRadius: 16 }}>
         <MediaPreview version={version} kind={kind} label={title} style={{ aspectRatio: 1 }} />
         <Text style={[s.body, { fontSize: 14 }]} numberOfLines={2}>{title}</Text><Text style={s.muted}>{selected === version.id ? '已选择 · ' : ''}版本 {version.versionNo}</Text>
       </Pressable>}
@@ -96,6 +113,6 @@ export function CreativeAssetPicker({ kind, projectId, purpose, target, restrict
         {search ? <ListAction label="清除搜索" secondary disabled={busy} onPress={() => setQuery('')} /> : null}
       </View> : null}
       ListFooterComponent={next ? <TextAction label="加载更多素材" disabled={busy || waiting} onPress={() => setCursor(next)} /> : null} />
-    <View style={s.footer}><Text style={s.muted}>{chosen ? `${chosen.title} · 版本 ${chosen.version.versionNo}` : '尚未选择素材'}</Text><ListAction label={busy ? '正在添加…' : intent || (kind === 'image' ? '使用所选图片' : kind==='audio'?'使用所选音频':'使用所选视频')} disabled={busy || waiting || !chosen} onPress={confirm} /></View>
+    <View style={s.footer}><Text style={s.muted}>{chosen ? `${chosen.title} · 版本 ${chosen.version.versionNo}` : '尚未选择素材'}</Text><ListAction label={busy ? (purpose==='replace'?'正在替换…':'正在添加…') : intent || (kind === 'image' ? '使用所选图片' : kind==='audio'?'使用所选音频':'使用所选视频')} disabled={busy || waiting || !chosen} onPress={confirm} /></View>
   </KeyboardSurface></SafeAreaView></Modal>;
 }

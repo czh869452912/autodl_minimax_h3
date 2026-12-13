@@ -1,3 +1,4 @@
+jest.mock('./AudioVersionPreview',()=>({AudioVersionPreview:()=>null}));
 jest.mock('./accountRuntime',()=>({creativeAccounts:()=>({list:async()=>[{provider_id:'novelai'}]})}));
 jest.mock('@copilotkit/react-native/components',()=>({CopilotMarkdown:({content}:{content:string})=>require('react').createElement(require('react-native').Text,null,content)}));
 jest.mock('../storage/databaseClient',()=>({getDatabase:()=>({})}));

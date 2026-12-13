@@ -175,7 +175,7 @@ test('video submits once directly, stays on its canvas and saves the next descri
     await act(async()=>button().props.onPress());expect(mockConfirm).toHaveBeenCalledTimes(2);
     await act(async()=>tree.root.findAll(n=>n.props.accessibilityLabel==='准备下一次'&&typeof n.props.onPress==='function')[0].props.onPress());
     act(()=>results().props.onJobStatus('SUCCEEDED'));
-    expect(results().props.previewVisible).toBe(false);
+    expect(results().props.previewVisible).toBe(true);
     expect(prompt().props.value).toBe('Next shot');expect(button().props.disabled).toBe(false);
   }finally{act(()=>tree?.unmount());alert.mockRestore();jest.useRealTimers();}
 });

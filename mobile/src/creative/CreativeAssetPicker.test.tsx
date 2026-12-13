@@ -1,3 +1,4 @@
+jest.mock('./AudioVersionPreview',()=>({AudioVersionPreview:()=>null}));
 jest.mock('expo-router/react-navigation',()=>({useIsFocused:()=>true}));
 jest.mock('expo-router',()=>({useFocusEffect:(fn:()=>void)=>require('react').useEffect(fn,[fn])}));
 import React from 'react';
@@ -76,5 +77,21 @@ test('cover selection names its target and does not write on cancellation',async
  expect(tree.root.findAll(n=>n.props.children==='选择项目封面').length).toBeGreaterThan(0);expect(tree.root.findAll(n=>Array.isArray(n.props.children)&&n.props.children.includes(' · My project')).length).toBeGreaterThan(0);
  expect(button(tree,'设为项目封面').props.accessibilityState.disabled).toBe(true);
  act(()=>button(tree,'取消').props.onPress());expect(close).toHaveBeenCalled();expect(choose).not.toHaveBeenCalled();
+ }finally{act(()=>tree?.unmount());}
+});
+
+test('auditioning an audio candidate does not select or replace it',async()=>{
+ const choose=jest.fn(async()=>undefined);
+ mockItems=[{title:'Track',version:{...mockVersion,mime:'audio/wav',relativePath:'tone.wav'}}];
+ mockVerify.mockResolvedValue({state:'AVAILABLE'});
+ let tree!:ReturnType<typeof create>;
+ try{
+  await act(async()=>{tree=create(<CreativeAssetPicker kind="audio" purpose="replace" onChoose={choose} onClose={()=>{}}/>);});
+  act(()=>button(tree,'试听 Track').props.onPress());
+  expect(button(tree,'替换参考素材').props.accessibilityState.disabled).toBe(true);
+  expect(choose).not.toHaveBeenCalled();
+  act(()=>button(tree,'选择 Track · 版本 2').props.onPress());
+  await act(async()=>button(tree,'替换参考素材').props.onPress());
+  expect(choose).toHaveBeenCalledWith(mockItems![0].version);
  }finally{act(()=>tree?.unmount());}
 });

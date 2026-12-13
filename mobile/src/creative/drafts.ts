@@ -17,7 +17,7 @@ export const draftSchemas = {
   'draft.createVideo': z.object({ projectId: id.optional(), shotId: id.optional(), versionId: id.optional(), prompt: z.string().max(10000).default(''),input:workflowVideoInput.optional(),imageVersionIds:z.array(id).max(9).optional(),audioVersionIds:z.array(id).max(3).optional() }).strict(),
   'draft.updateVideo': z.object({ id, expectedRevision: revision, input: editableVideoInput }).strict(),
   'draft.switchVideoWorkflow':z.object({id,expectedRevision:revision,input:workflowVideoInput,imageVersionIds:z.array(id).max(9).default([]),audioVersionIds:z.array(id).max(3).default([])}).strict(),
-  'draft.replaceVideoMedia':z.object({id,expectedRevision:revision,imageVersionIds:z.array(id).max(9),audioVersionIds:z.array(id).max(3)}).strict(),
+  'draft.replaceVideoMedia':z.object({id,expectedRevision:revision,prompt:z.string().max(10000).optional(),imageVersionIds:z.array(id).max(9),audioVersionIds:z.array(id).max(3)}).strict(),
   'draft.replaceInputs': z.object({ id, expectedRevision: revision, versionIds: z.array(id).max(9) }).strict(),
   'draft.discard': z.object({ id, expectedRevision: revision }).strict(),
 };
@@ -146,7 +146,16 @@ export async function applyDraftCommand(tx: AppDatabase, name: string, p: any, n
     if(draft.provider_id!=='autodl')throw new Error('DRAFT_PROVIDER_MISMATCH');
     await tx.runAsync('DELETE FROM creative_draft_inputs WHERE draft_id=?',p.id);
     await inputs(p.id,p.imageVersionIds);await inputs(p.id,p.audioVersionIds,'audio');
-    await tx.runAsync('UPDATE creative_generation_drafts SET revision=revision+1,updated_at=? WHERE id=?',now,p.id);
+    // Store the renumbered prompt in the same transaction as the media order.
+    let json=draft.input_json;
+    if(p.prompt!==undefined){
+      if(creativeVideoWorkflowId(draft.workflow_id)!==H3_WORKFLOW_ID)throw new Error('DRAFT_PROVIDER_MISMATCH');
+      const next=editableVideoInput.parse(JSON.parse(json));
+      next.prompt=p.prompt;
+      if(next.schemaVersion===2)next.values.prompt=p.prompt;
+      json=JSON.stringify(editableVideoInput.parse(next));
+    }
+    await tx.runAsync('UPDATE creative_generation_drafts SET input_json=?,revision=revision+1,updated_at=? WHERE id=?',json,now,p.id);
   } else if (name === 'draft.replaceInputs') {
     await tx.runAsync('DELETE FROM creative_draft_inputs WHERE draft_id=?', p.id);
     await inputs(p.id, p.versionIds);
