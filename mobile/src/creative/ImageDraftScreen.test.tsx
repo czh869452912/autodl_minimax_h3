@@ -233,22 +233,21 @@ test('failed save preserves input and prevents generation preparation', async ()
   } finally { act(() => tree?.unmount()); }
 });
 
-test('an unknown submission stays on the canvas and blocks another generation', async () => {
-  mockDraft = { ...mockDraft, state: 'SUBMITTED', job_id: 'unknown-job' };
+test('an unconfirmed image never blocks editing and never resubmits automatically', async () => {
+  mockDraft = { ...mockDraft, state: 'SUBMITTED', job_id: 'unknown-job', input_json:JSON.stringify({...defaultNovelAiDraft,prompt:'scene'}) };
   let tree!: ReturnType<typeof create>;
   try {
     await act(async () => { tree = create(<ImageDraftScreen id="d" />); });
     act(() => tree.root.findByType(require('./CreativeResults').CreativeResults).props.onJobStatus('UNKNOWN'));
-    expect(button(tree, '生成 1 张图片').props.disabled).toBe(true);
-    expect(JSON.stringify(tree.toJSON())).toContain('请核查原任务');
-    await act(async () => button(tree, '生成 1 张图片').props.onPress());
+    expect(button(tree, '生成 1 张图片').props.disabled).toBe(false);
+    expect(JSON.stringify(tree.toJSON())).not.toContain('请核查原任务');
     expect(mockExecute).not.toHaveBeenCalled();
     expect(mockPrepare).not.toHaveBeenCalled();
   } finally { act(() => tree?.unmount()); }
 });
 
-test('a reviewed unknown image unlocks only a new explicit attempt and keeps its original result visible',async()=>{
-  mockReviewed=true;
+test('an unconfirmed image permits only a new explicit attempt and keeps its original result visible',async()=>{
+  mockReviewed=false;
   mockDraft={...mockDraft,state:'SUBMITTED',job_id:'unknown-job',target_asset_id:'asset',input_json:JSON.stringify({...defaultNovelAiDraft,prompt:'A landscape'})};
   let tree!:ReturnType<typeof create>;
   try{

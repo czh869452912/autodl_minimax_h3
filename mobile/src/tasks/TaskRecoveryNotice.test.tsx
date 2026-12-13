@@ -36,10 +36,9 @@ test('an unknown NovelAI image points to its own result and consumption records'
   const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>undefined);
   let tree!:ReturnType<typeof create>;
   act(()=>{tree=create(<TaskRecoveryNotice item={{...item,status:'UNKNOWN',adapterId:'novelai-image'}} busy={false}/>);});
-  act(()=>tree.root.findByProps({accessibilityLabel:'核查原任务'}).props.onPress());
-  expect(alert.mock.calls[0][1]).toContain('NovelAI 消费记录');
-  expect(JSON.stringify(alert.mock.calls)).not.toContain('AutoDL');
-  expect(alert.mock.calls[0][2]?.map(button=>button.text)).toContain('打开 NovelAI');
+  expect(tree.root.findAllByProps({accessibilityLabel:'核查原任务'})).toHaveLength(0);
+  expect(JSON.stringify(tree.toJSON())).toContain('可能已消耗 Anlas');
+  expect(alert).not.toHaveBeenCalled();
   act(()=>tree.unmount());
 });
 

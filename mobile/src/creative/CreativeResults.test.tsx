@@ -171,10 +171,10 @@ test('unknown results offer original-job investigation and never resubmit a requ
   let tree!: ReturnType<typeof create>;
   try {
     await act(async () => { tree = create(<CreativeResults draft={draft} />); });
-    act(() => findButton(tree, '核查原任务').props.onPress());
+    act(() => findButton(tree, '查看本次任务').props.onPress());
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/creative-task/[id]', params: { id: 'job', returnToWorkbench:'1' } });
     expect(mockExecute).not.toHaveBeenCalled();
-    expect(JSON.stringify(tree.toJSON())).toContain('暂时无法确认结果');
+    expect(JSON.stringify(tree.toJSON())).toContain('未收到生成结果');
     act(() => findButton(tree, '任务与草稿操作').props.onPress());
     expect(findButton(tree, '复制为新草稿（不立即生成）')).toBeDefined();
     expect(findButton(tree, '本次生成参数')).toBeDefined();
@@ -389,4 +389,38 @@ test('workbench copies the selected historical job, not the latest task',async()
    expect(mockExecute).toHaveBeenCalledWith({name:'draft.copySubmitted',payload:{id:'old-draft'}},expect.any(String));
    expect(mockPush).toHaveBeenCalledWith({pathname:'/image-draft/[id]',params:{id:'next'}});
  }finally{act(()=>tree?.unmount());}
+});
+
+test('task hides save after successful export and never links back to itself',async()=>{
+ mockDeliveries.mockResolvedValue([{status:'EXPORTED',generation:1}]);
+ let tree!:ReturnType<typeof create>;
+ try{
+  await act(async()=>{tree=create(<CreativeResults draft={draft} host="task" taskDetail onlyJob/>);});
+  expect(findButton(tree,'保存到相册')).toBeUndefined();
+  expect(findButton(tree,'保存图片到系统相册')).toBeUndefined();
+  expect(JSON.stringify(tree.toJSON())).toContain('已存入系统相册');
+  mockDeliveries.mockResolvedValue([]);
+  await act(async()=>{findButton(tree,'查看版本 1').props.onPress();});
+  expect(findButton(tree,'保存到相册')).toBeDefined();
+  expect(JSON.stringify(tree.toJSON())).not.toContain('已存入系统相册');
+  expect(findButton(tree,'查看本轮任务')).toBeUndefined();
+ }finally{act(()=>tree?.unmount());}
+});
+
+test('submission keeps the selected preview mounted until the new image is available',async()=>{
+ jest.useFakeTimers();const current=jest.fn();let tree!:ReturnType<typeof create>;
+ const render=(id:string)=><CreativeResults draft={{...draft,job_id:id}} canvas onCurrentVersion={current} historySignal={1}/>;
+ try{
+  await act(async()=>{tree=create(render('job'));});
+  act(()=>findButton(tree,'预览历史版本 1').props.onPress());
+  const stage=tree.root.findByProps({testID:'result-image-stage'});
+  current.mockClear();
+  mockStatus='RUNNING';
+  await act(async()=>tree.update(render('next')));
+  expect(tree.root.findByProps({testID:'result-image-stage'})).toBe(stage);
+  expect(current).not.toHaveBeenCalled();
+  mockVersions=[{...mockVersions[0],id:'fresh',versionNo:3,recipe:{jobId:'next'}},...mockVersions];
+  await act(async()=>jest.advanceTimersByTime(2500));
+  expect(current.mock.calls.map(([row])=>row?.id)).toEqual(['fresh']);
+ }finally{act(()=>tree?.unmount());jest.useRealTimers();}
 });

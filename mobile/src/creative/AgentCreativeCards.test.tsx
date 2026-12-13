@@ -28,7 +28,7 @@ afterEach(()=>{jest.useRealTimers();});
 test.each([
  {status:'SUCCEEDED',outputs:[output],adoptedVersionIds:[],label:'审阅生成候选',path:'/image-draft/[id]',params:{id:'draft'}},
  {status:'SUCCEEDED',outputs:[output],adoptedVersionIds:['output'],label:'查看当前采用版本',path:'/creative-asset/[id]',params:{id:'asset',versionId:'output',projectId:'project'}},
- {status:'UNKNOWN',outputs:[],adoptedVersionIds:[],label:'查询原任务',path:'/creative-task/[id]',params:{id:'job'}},
+ {status:'UNKNOWN',outputs:[],adoptedVersionIds:[],label:'查看生成任务详情',path:'/creative-task/[id]',params:{id:'job'}},
 ])('routes $label to the existing object without submitting',async({status,outputs,adoptedVersionIds,label,path,params})=>{
  read.mockResolvedValue([{kind:'draft',id:'draft',name:'图片创作',draft,jobId:'job',status,outputs,adoptedVersionIds}]);
  let tree!:ReturnType<typeof create>;

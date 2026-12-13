@@ -27,7 +27,7 @@ import { PromptAssistSheet } from './PromptAssistSheet';
 import { WorkbenchScope } from './WorkbenchScope';
 import { creativeError } from './creativeError';
 import { useDraftSync } from './useDraftSync';
-import { useWorkbenchJobPending } from './useWorkbenchJobPending';
+
 import { CreativeResults } from './CreativeResults';
 import { CreativeAssetPicker } from './CreativeAssetPicker';
 import { NovelAiPromptEditor } from './NovelAiPromptEditor';
@@ -87,8 +87,8 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
   const [refs,setRefs]=useState<Array<{version_id:string;relative_path:string;state:string}>>([]);
   const lock=useRef(false),latest=useRef(input);latest.current=input;
   const dirty=Boolean(input && baseline && JSON.stringify(input)!==baseline);
-  const pending=useWorkbenchJobPending((resultDraft??draft)?.job_id,jobStatus);
-  const ready=generationReadiness({provider:'NovelAI',busy,pending,unknown:jobStatus==='UNKNOWN',connected,missingPrompt:processing!=='upscale'&&!(processing==='enhance'?enhanceInput:input)?.prompt.trim(),usagePending:!pricingUsage});
+  const pending=Boolean((resultDraft??draft)?.job_id&&(!jobStatus||['VALIDATING','READY_TO_SUBMIT','SUBMITTING','QUEUED','RUNNING'].includes(jobStatus)));
+  const ready=generationReadiness({provider:'NovelAI',busy,pending,unknown:false,connected,missingPrompt:processing!=='upscale'&&!(processing==='enhance'?enhanceInput:input)?.prompt.trim(),usagePending:!pricingUsage});
   const editable=Boolean(draft && !busy);
   const exitTool=useCallback(()=>{
     Keyboard.dismiss();setProcessing(undefined);setProcessingSource(undefined);setEnhanceInput(undefined);setUndoInput(undefined);
@@ -321,7 +321,7 @@ function ImageCanvas({initialId,embedded}:{initialId:string;embedded:boolean}) {
       <View style={c.generateRow}>{processing==='upscale'?<TextAction label="取消" disabled={busy} onPress={closeProcessing}/>:<>{undoInput?<IconAction label="撤销修改" icon="undo" disabled={busy||saving||pending} onPress={()=>{if(processing==='enhance')setEnhanceInput(old=>old?{...old,...undoInput}:old);else update(undoInput);setUndoInput(undefined);setError('');}}/>:null}{!processing?<IconAction label="生成设置" icon="tune" selected={settings} onPress={()=>{Keyboard.dismiss();setHistoryOpen(false);setAssist(false);setSettings(!settings);}} />:null}<IconAction label="展开画面编辑" icon="edit" selected={Boolean(editor)} onPress={()=>settings?openEditor(editor??'prompt'):editor?setEditor(undefined):openEditor('prompt')} /></>}<Pressable accessibilityRole="button" accessibilityLabel={buttonLabel}
         accessibilityState={{disabled}} accessibilityHint={repair?'打开参考图修复缺项':!ready.canSubmit?ready.label:cost?.status==='unknown'?cost.reason:undefined}
         disabled={disabled} onPress={()=>void submit()} style={({pressed})=>[c.generate,(disabled&&!saving)&&{backgroundColor:COLORS.textMuted},pressed&&{opacity:0.9}]}>
-        <Text numberOfLines={1} adjustsFontSizeToFit style={c.generateText}>{busy?'处理中…':pending?(jobStatus==='UNKNOWN'?'请核查原任务':'生成中…'):repair?block:processing?buttonLabel:`${imageMode(input)?imageMode(input)+' · ':''}生成 ${input.samples} 张图片`}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={c.generateText}>{busy?'处理中…':pending?'生成中…':repair?block:processing?buttonLabel:`${imageMode(input)?imageMode(input)+' · ':''}生成 ${input.samples} 张图片`}</Text>
         {!repair&&!busy&&!pending&&!upscaleIssue?<Text numberOfLines={1} style={c.price}>{cost?.status==='estimate'?cost.amount+' Anlas':processing?'Anlas 未知':'— Anlas'}</Text>:null}
       </Pressable>{processing?<IconAction label="换图" icon="history" disabled={busy} onPress={()=>{exitTool();changeHistory(true);}}/>:<IconAction label="生成历史" icon="history"  selected={historyOpen} onPress={()=>changeHistory(!historyOpen)} />}</View>
     </View>:null}

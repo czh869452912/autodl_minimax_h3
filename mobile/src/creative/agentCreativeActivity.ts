@@ -58,6 +58,7 @@ export function agentCreativeActivityLabel(card:AgentCreativeActivity):string {
     return [available.length>adopted?`${available.length-adopted} 个候选待审阅`:'',adopted?`${adopted} 个版本已采用`:'',card.status==='PARTIAL_SUCCEEDED'?'部分完成':card.status==='FAILED'?'任务失败':''].filter(Boolean).join(' · ');
   }
   if(card.status==='SUCCEEDED'||card.status==='PARTIAL_SUCCEEDED')return card.outputs.length?'生成已完成 · 原文件待恢复':'生成已完成 · 正在归档成果';
+  if(card.status==='UNKNOWN' && card.draft?.provider_id==='novelai')return '未收到生成结果';
   if(card.status)return ({READY_TO_SUBMIT:'等待提交',SUBMITTING:'正在提交',QUEUED:'排队中',RUNNING:'正在生成',FAILED:'生成失败 · 查看原因',UNKNOWN:'结果不确定 · 需要核查',CANCELLED:'已取消'} as Record<string,string>)[card.status]??'正在读取生成状态';
   return card.draft?'仅保存草稿 · 尚未提交生成':card.name;
 }

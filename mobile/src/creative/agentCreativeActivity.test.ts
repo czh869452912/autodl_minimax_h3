@@ -62,7 +62,7 @@ test('failed or uncertain jobs are not represented as generated images and anoth
     f.db.runSync("UPDATE workflow_jobs SET status='FAILED'");
     expect(agentCreativeActivityLabel((await f.read())[0])).toBe('生成失败 · 查看原因');
     f.db.runSync("UPDATE workflow_jobs SET status='UNKNOWN'");
-    expect(agentCreativeActivityLabel((await f.read())[0])).toBe('结果不确定 · 需要核查');
+    expect(agentCreativeActivityLabel((await f.read())[0])).toBe('未收到生成结果');
     const other=await f.service.execute({name:'project.create',payload:{title:'其他项目'}},'other');
     if(other.status!=='completed')throw new Error('Expected project');
     f.db.runSync('UPDATE creative_agent_scopes SET project_id=?,revision=1',other.value.projectId);

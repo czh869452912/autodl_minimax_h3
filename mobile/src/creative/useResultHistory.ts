@@ -7,12 +7,15 @@ import type {HistoryCursor,HistoryScope} from './resultHistory';
 export function useResultHistory(scope:HistoryScope,enabled=true,query='',poll=true,refreshKey?:string|null){
   const key=JSON.stringify([ [...new Set(scope.assetIds)].sort(),scope.jobId,query]);
   const [rows,setRows]=useState<AssetVersion[]>([]),[next,setNext]=useState<HistoryCursor>(),[loading,setLoading]=useState(false),[error,setError]=useState('');
+  const shownScope=useRef<string|undefined>(undefined);
   const more=useRef<()=>void>(()=>{});
   useFocusEffect(useCallback(()=>{
     if(!enabled)return;
     let active=true,reading=false,stamp:string|undefined,cursor:HistoryCursor|undefined,loaded=false;
     const [assetIds,jobId,search]=JSON.parse(key) as [string[],string|undefined,string];
-    setRows([]);setNext(undefined);setError('');
+    // A submit refreshes the same history. Keep its visible page until the read completes.
+    if(shownScope.current!==key){shownScope.current=key;setRows([]);}
+    setNext(undefined);setError('');
     const read=async(append=false)=>{
       if(!active||reading||append&&!cursor)return;
       reading=true;setLoading(true);
